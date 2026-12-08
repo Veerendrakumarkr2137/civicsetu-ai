@@ -1,0 +1,8 @@
+department_id,department_name,service_scope,jurisdiction_type,jurisdiction_mapping,is_real_contact
+DEMO-D001,Demo Roads,Road repair,Synthetic sample,Nanded; Bhokar; Kandhar,False
+DEMO-D002,Demo Water,Water supply,Synthetic sample,Nanded; Bhokar; Kandhar,False
+DEMO-D003,Demo Sanitation,Waste,Synthetic sample,Nanded; Bhokar; Kandhar,False
+DEMO-D004,Demo Health,Clinic services,Synthetic sample,Nanded; Bhokar; Kandhar,False
+DEMO-D005,Demo Electricity,Street power,Synthetic sample,Nanded; Bhokar; Kandhar,False
+DEMO-D011,Demo Education,School services,Synthetic sample,Nanded; Bhokar; Kandhar,False
+DEMO-D016,Demo Public Safety,Safety review,Synthetic sample,Nanded; Bhokar; Kandhar,False

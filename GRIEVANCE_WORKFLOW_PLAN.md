@@ -1,0 +1,96 @@
+# CivicSetu grievance prioritization and escalation plan
+
+Reviewed on 3 December 2026. The comparison maps what a citizen or official is publicly documented to do. It draws on public pages, manuals and government publications. Authenticated staff screens, internal decision rules and live case handling were outside the review.
+
+## What the government portals do
+
+| Portal | Publicly documented workflow | Application to CivicSetu |
+| --- | --- | --- |
+| **Karnataka iPGRS (Praja Seve / Janaspandana)** | Intake through web, mobile, 1902 and assisted centres. The manual records individual or community impact, citizen-selected priority, service hierarchy and the incident address. The system issues a reference and SMS, routes to a last-mile functionary, escalates unresolved cases to the next officer and collects feedback. The public dashboard exposes aggregate activity. [Portal](https://ipgrs.karnataka.gov.in/) · [Dashboard](https://ipgrs.karnataka.gov.in/Home/NewStatistics) · [Citizen manual](https://www.amrut.mohua.gov.in/uploads/reform/ulb/Janaspandana-Citizen-User-Manual-Englishcompressedpdf.pdf) · [NeGD implementation profile](https://negd.gov.in/isl/Directory/statedata/407) | Ask who is affected and where the incident occurred. Resolve the responsible service owner from the incident region. Keep one reference through escalation. |
+| **National Consumer Helpline** | Multiple intake channels feed a single docket. The pre-litigation helpline can forward it to a company, regulator or other participating authority. Its Convergence programme expects partner responses within 30 days. Tracking, document follow-up and feedback are tied to the docket. [Portal](https://consumerhelpline.gov.in/public/) · [FAQ](https://consumerhelpline.gov.in/public/about) · [Convergence programme](https://consumerhelpline.gov.in/public/index.php/convergenceprogram) | Capture referral, acknowledgement, response and outcome separately. Keep government-service and business-consumer complaints on the appropriate route. |
+| **CPGRAMS** | Department nodal officers categorize complaints, monitor pending cases and supervise redressal officers. Urgent flags can be validated by nodal officers. The guidelines describe interim replies, reasoned closure and independent appellate review. [DARPG guidelines summary](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2048939&lang=2&reg=48) · [DARPG annual report](https://www.darpg.gov.in/static/uploads/2025/10/3ee7b2dd922624371c82df2c1d91e2a5.pdf#page=19) | Require a reason for a change in priority, transfer, revised estimate and closure. Give an appeal to an authorized reviewer outside the original decision. |
+| **Madhya Pradesh CM Helpline** | The 181 service accepts complaints about the state government. Its FAQ provides different service timelines by complaint attribute and points staff to district-level officer mapping. [Official FAQ](https://www.cmhelpline.mp.gov.in/faq.html) | Manage deadlines with service configuration, and assign ownership to a named region-specific role with a backup. |
+| **Bihar Lok Shikayat** | A reference and hearing date are issued on registration. An independent grievance officer hears the applicant and public authority. The citizen receives the order and can appeal. [About the Bihar Act](https://lokshikayat.bihar.gov.in/AboutUsEn.aspx) · [Registration and appeals](https://lokshikayat.bihar.gov.in/DefaultEn.aspx) | For unresolved disputes, let an independent reviewer examine both accounts and issue a reasoned decision. Have the sponsoring authority confirm which formal appeal rights actually apply. |
+| **Swachhata-MoHUA** | The documented urban cleanliness workflow records location and images, assigns cases to ward officials, notifies citizens and gives them a window to confirm or reopen. [MoHUA workflow](https://www.pib.gov.in/PressReleaseIframePage.aspx?PRID=2162194&lang=2&reg=48) | Tie the proof and citizen decision to the same work order and location. Keep every round of corrective work on the same grievance. |
+
+### What powers the two reference portals
+
+**Karnataka iPGRS.** The published NeGD architecture lists ASP.NET Framework, Microsoft SQL Server, Chart.js and SQL Server Reporting Services, with load-balanced web servers and synchronized database servers. The public workflow goes from mobile OTP to service and location selection, a grievance ID and SMS, action by the responsible officer, timed escalation and citizen feedback. The NeGD profile also describes a web-service connection to CPGRAMS. [NeGD architecture and workflow](https://negd.gov.in/isl/Directory/statedata/407)
+
+**National Consumer Helpline.** INGRAM is the common case system used by the call centre and the department's back-office team. The operations tender calls for handoff tracking, a documented escalation matrix, deadlines and reports. The live tracking link currently opens a mobile OTP screen. The document follow-up page asks for the docket and registered mobile number or email. The public pages and operational documents identify the shared software and process. The underlying database technology and internal routing logic remain unverified. [Operations tender](https://consumeraffairs.gov.in/public/upload/admin/cmsfiles/tenders/REQUEST_FOR_PROPOSAL_RFP_FOR_SELECTION_OF_AGENCY_FOR_OPERATIONALIZATION_AND_MAINTENANCE_OF_NATIONAL_CONSUMER_HELPLINE_NCH_FOR_A_PERIOD_OF_THREE_YEARS_tender.pdf#page=24) · [Live tracking](https://consumerhelpline.gov.in/user/index.php?trackyourgrievance=1) · [Document follow-up](https://consumerhelpline.gov.in/user/upload-docs.php)
+
+## How a grievance moves through CivicSetu
+
+1. **Pinpoint the problem.** The citizen chooses the incident state or UT and district, then the taluk, tehsil or equivalent, and the hobli where configured. Capture the ward or gram panchayat where relevant, landmark, asset or road segment, incident time, individual or community impact and what changed. Keep the reported incident location separate from the device location recorded with a photo. Show the suggested department and service for the citizen to confirm before submission.
+2. **Prioritize with recorded reasons.** An intake rule flags apparent immediate danger, essential-service disruption, exposure of vulnerable people, and extent of impact. The classifier may suggest a category, extract facts and flag uncertainty. An authorized reviewer confirms a priority for safety-sensitive and ambiguous cases. Each override records the reason, actor and timestamp. Give the citizen a reference, next step and expected update time.
+3. **Route to an accountable owner.** Resolve the most specific active service and geographic coverage. Assign a department officer to acknowledge and dispatch a field worker. Missing or conflicting coverage goes to a designated routing reviewer. A transfer records the source, proposed recipient, reason and acceptance. Preserve an accountable owner and both deadline records until the destination accepts.
+4. **Track action and evidence.** The worker acknowledges, starts work, posts meaningful updates and states blockers and the next action. Completion requires a remedy description and a GPS camera photo where that service requires photo proof. Protected workflows use their approved written-evidence and authorized review path. The citizen sees the agency, status, next due date and permitted evidence.
+5. **Intervene on delay.** Job processing records a missed acknowledgement, missed meaningful update or missed resolution target and delivers it to the configured authority. The supervisor confirms ownership, reviews blockers, and records an intervention with a deadline. Persist the original due date and the revised target, and show each reasoned change to the citizen. A template reply by itself leaves the missed-work signal open.
+6. **Verify or correct.** The citizen can accept the work or reject it with a reason and, where helpful, a GPS camera photo. Rejection opens a new corrective work cycle on the same reference. A repeat dispute or disputed closure enters the higher review queue. An authorized independent reviewer can order a new inspection, return the case for corrective work, or issue a reasoned decision with available further review channels.
+
+### Proposed pilot priority rules
+
+These are suggested pilot settings. Configure acknowledgement, meaningful update, resolution and escalation intervals per state, service and verified policy. Keep calendar and working-hour rules explicit, including time zone and holidays.
+
+| Priority | Example and rule | Illustrative first action |
+| --- | --- | --- |
+| **P0 Immediate danger** | Exposed live wire or road collapse with ongoing danger. Safety wording or uncertain high-severity reports go to authorized human review immediately. | Show the official emergency route and alert the configured duty queue immediately. Require acknowledgement in 15 minutes in a staffed pilot. |
+| **P1 High impact** | A drinking-water failure affecting several households or a blocked access route to a hospital. | Acknowledge in 2 working hours and post a field update the same working day. |
+| **P2 Standard** | A pothole with traffic still passable, a missed waste collection or a failed single streetlight. | Acknowledge in one working day and use the service's published target. |
+| **P3 Low immediate impact** | A maintenance request with no active hazard or service interruption. | Acknowledge in two working days and record the scheduled action. |
+
+Order the queues by confirmed priority, proximity to the deadline and age. Votes or duplicates can corroborate impact. Retain every affected citizen's individual confirmation, verification and appeal. Confirming a shared incident can help coordinate one crew across reports.
+
+### Escalation and review of possible neglect
+
+| Trigger | Recipient | Required recorded action |
+| --- | --- | --- |
+| No acknowledgement or no valid assignment by the policy deadline | Division officer or designated backup | Acknowledge ownership, assign a worker, or open routing review with a reason. |
+| Missing progress, first missed resolution target, or worker reports a blocker beyond their authority | District or department supervisor | Inspect activity and blockers, record directions, confirm resources, and give the citizen a revised target. |
+| Supervisor response overdue, repeated missed commitments, or repeated rejection | State or department nodal authority for the service | Accept the escalation, order an inspection or reassignment, and set the next supervisory deadline. |
+| Citizen disputes a decision or alleges neglect by the current authority | Authorized independent reviewer or applicable statutory authority | Review assignments, timestamps, communications, evidence and staff response. Record findings, corrective action and any formal referral under the approved policy. |
+
+A case may be both overdue and under appeal. Record escalation as a separate track with trigger, case and cycle, policy version, originating and receiving roles, delivery receipt, acknowledgement, response deadline and decision. The service clock stays visible while the review clock runs. Use one idempotency key per case, work cycle, trigger and authority level. Send a missing-recipient or failed-delivery exception to the authorized backup queue.
+
+The system can identify missed milestones and repeated unsupported completion claims. An authorized human decides whether the record supports neglect, which may involve an outage, unsafe site, unavailable crew, routing error or intentional inaction. Show the citizen the service action and case decision. Limit personnel records and identifying data to authorized reviewers.
+
+### Changes to the existing application
+
+CivicSetu already stores the confirmed case, category and deadline snapshot, work-order cycles, citizen feedback, notification delivery and append-only audit events. Its scheduler also records risk and escalation alerts. Extend those services with four records.
+
+| Record | Fields and constraints |
+| --- | --- |
+| **Triage decision** | Case, confirmed priority, reported and verified impact, matched rule, reviewer and timestamp. Store each revision so changing the queue order preserves the original decision. |
+| **Milestone** | Case and work-order cycle, milestone type, responsible scope, original due date, current due date, last qualifying activity and policy version. Log every deadline change with author and explanation. |
+| **Escalation task** | Case, cycle, trigger, source, target authority and backup, sent and acknowledged times, review deadline, response and closure reason. The worker upserts by trigger identity and uses the existing delivery queue. |
+| **Appeal** | Same civic reference, decision being appealed, grounds, admissibility, independent reviewer, decision and citizen notification. Only a designated reviewer with active scope can decide. |
+
+Use case transitions and database transactions for assignments and decisions. Enqueue a notice with each committed action. Retry delivery through the existing outbox and show operational failures in the supervisor queue. Display citizen-facing status with plain-language next steps. A case linked across channels keeps the CivicSetu reference and records each external reference, last reported status and delivery receipt. Enable external writes only after the receiving authority approves its integration and data sharing.
+
+## Departments, states and dashboards
+
+- **Directory and coverage.** Use stable LGD identifiers and the Karnataka hobli crosswalk already in the repository. Record source, snapshot date and district or local coverage status. An approved coverage entry maps department, service and geographic scope to a field unit, supervisor, nodal authority and backup. Test missing, inactive and conflicting routes before publishing. The demo uses simulated assignments. [Geography snapshot](datasets/README.md)
+- **Citizen workspace.** Show the confirmed issue and priority reason, assigned public office, last meaningful update, original and revised dates, evidence and escalation or appeal status. Show a delivery receipt separately from a response.
+- **Department and district workspaces.** Offer scoped queues for unassigned, approaching deadline, overdue, blocked, awaiting verification and appealed cases. Each list supports region and service filters. Supervisors drill from totals into cases their membership permits.
+- **State management.** Compare acknowledgement and resolution times, backlog age, transfer rate, missed handoffs, evidence completeness, reopening rates and resolution after dispute. Break out citizen-verified, pending verification and reviewed closure. Counters use stable case IDs and denominators by reporting period. Publish only aggregated, privacy-reviewed data.
+
+## GPS camera proof
+
+**Implemented in the local application.** Before, after and dispute photographs use the live camera, with the rear camera preferred when available. The browser requests a fresh high-accuracy location at capture and previews the photograph before saving. The application provides no gallery picker. The API requires a one-use session tied to the authenticated user and exact draft version or case, proof type and work cycle. It validates location bounds, a fix within 100 metres, capture freshness and the JPEG, and consumes the session with the evidence write. The proof stores capture time, coordinates and reported accuracy as private structured data. Review screens show capture time and accuracy. The incident marker and proof location remain distinct. [Camera API](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) · [Geolocation API](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation/getCurrentPosition)
+
+When permission is denied, accuracy is too low or the camera fails, the screen explains how to retry. A citizen can submit a report or dispute in writing when a photograph is optional. For a photo-required category the assigned worker needs a fresh after photo for the active cycle. Historical photographs remain visible without GPS metadata. Give staff instructions for the secure HTTPS mobile version and test camera permissions and accuracy outdoors before field use. Web evidence relies on the browser's device signals. Hardware-level verification would need a managed mobile capture solution and its own acceptance checks.
+
+In the pilot, authorized reviewers can compare the capture location with a verified asset or incident point. A mismatch sends the proof for inspection. The reviewer considers reported GPS accuracy and the physical extent of the repair before deciding whether to request a new photograph.
+
+## Delivery and acceptance
+
+| Phase | Work | Acceptance |
+| --- | --- | --- |
+| **1. Evidence and directory** | Apply the camera migration, exercise the authenticated capture flow and validate coverage with sample state, district, taluk and hobli routes. | Unbound, stale and inaccurate proof fails. A captured before and after photo survives sign-out and sign-in. An authorized citizen can save dispute proof. Capture a real mobile photo over HTTPS during pilot setup. |
+| **2. Prioritization and ownership** | Add versioned service policies, triage reasons, acknowledgement and progress clocks, and accountable transfer. Pilot roads, sanitation, water and electricity with authorized teams. | An urgent protected case goes to authorized human review. A coverage gap has an owner and an auditable transfer. A rule change leaves the prior case policy traceable. |
+| **3. Higher review** | Extend the existing reminder and escalation worker with a supervisor task, acknowledgement, reassignment, deadline, appeals and signed decisions. Add notification retries and delivery reporting. | A missed acknowledgement and stalled case reach the right officer once across retries. The original owner cannot decide their own appeal. A repeated rejection routes to the designated reviewer, even when a local assignee is inactive. |
+| **4. Department and state rollout** | Validate staff assignments and escalation chains, localize forms and messages, verify accessibility and train duty officers. Add approved assisted-intake and external referral channels with auditable delivery. | Simulate field absence, interdepartmental transfer, permission denial, network interruption and overdue supervisor action. Measure verified closure and reopen rates, then expand only after the sponsoring authority approves policy mappings and service coverage. |
+
+### Example pilot case
+
+A citizen reports a pothole at a Karnataka hobli landmark and captures a before photo. Public Works receives the confirmed case under its configured coverage, and the division officer assigns a field worker. The worker misses the progress deadline, so a district supervisor checks the last update, arranges a backup crew and records the revised target. The crew completes the repair and saves a GPS camera photo. The citizen rejects the work because the road edge is still unsafe. CivicSetu opens a corrective order under the same reference. If the problem persists, the designated higher reviewer sees both work cycles, both replies, the stored proof and the escalation history before deciding what happens next.

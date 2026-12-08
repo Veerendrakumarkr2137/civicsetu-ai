@@ -1,0 +1,7 @@
+node_modules
+.next
+.next-playwright
+.next-preview
+.env*
+test-results
+playwright-report

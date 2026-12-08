@@ -1,0 +1,9 @@
+category_id,category,subcategory,responsible_department_id,sla_days,sensitive,identity_hiding,auto_resolution_allowed,policy_note,default_priority
+DEMO-C001,Roads and Infrastructure,Potholes / damaged roads,DEMO-D001,2,false,false,true,Synthetic local policy,HIGH
+DEMO-C003,Water Supply,Pipeline leakage,DEMO-D002,2,false,false,true,Synthetic local policy,MEDIUM
+DEMO-C006,Sanitation,Missed waste collection,DEMO-D003,2,false,false,true,Synthetic local policy,MEDIUM
+DEMO-C009,Electricity,Streetlight not working,DEMO-D005,2,false,false,true,Synthetic local policy,MEDIUM
+DEMO-C010,Electricity,Exposed wire / electrical hazard,DEMO-D005,1,true,true,false,Synthetic local policy,CRITICAL
+DEMO-C011,Healthcare,Public health centre facility issue,DEMO-D004,2,false,false,true,Synthetic local policy,MEDIUM
+DEMO-C020,Education,Government school infrastructure issue,DEMO-D011,3,false,false,true,Synthetic local policy,MEDIUM
+DEMO-C026,Public Safety,Threat / immediate public safety concern,DEMO-D016,1,true,true,false,Synthetic local policy,CRITICAL

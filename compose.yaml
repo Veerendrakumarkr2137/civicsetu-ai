@@ -1,0 +1,38 @@
+services:
+  api:
+    build: .
+    command: ["python", "-m", "backend.demo_server", "--host", "0.0.0.0"]
+    environment: &demo
+      CIVIC_DEMO: "1"
+      CIVIC_INSECURE_COOKIE: "1"
+      CIVIC_DATABASE_URL: sqlite:////data/civicsetu.db
+      CIVIC_EVIDENCE_DIR: /data/evidence
+    volumes:
+      - civic_data:/data
+      - ./.data/official:/app/.data/official:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  worker:
+    build: .
+    command: ["python", "-m", "backend.accountability"]
+    environment: *demo
+    volumes:
+      - civic_data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+  web:
+    build:
+      context: frontend
+      args:
+        CIVIC_API_ORIGIN: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+volumes:
+  civic_data:

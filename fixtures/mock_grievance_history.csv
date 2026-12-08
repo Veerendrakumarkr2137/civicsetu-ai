@@ -1,0 +1,5 @@
+grievance_id,complaint_text,category_id,department_id,broad_location_taluka,submission_date,resolution_date,resolution_text,data_origin
+DEMO-H1,An untreated pothole near Market Junction slowed traffic,DEMO-C001,DEMO-D001,Nanded,2025-01-01,2025-01-06,The crew repaired the damaged surface and inspected the junction.,SYNTHETIC_DEMO
+DEMO-H2,Deep potholes near Market Junction across the left lane,DEMO-C001,DEMO-D001,Nanded,2025-01-01,2025-01-04,The crew patched the lane and replaced the warning marker.,SYNTHETIC_DEMO
+DEMO-H3,Damaged road near East Library after heavy rainfall,DEMO-C001,DEMO-D001,Nanded,2025-01-01,2025-01-05,The surface was resurfaced after clearing the drainage outlet.,SYNTHETIC_DEMO
+DEMO-H4,Market Junction pothole disrupted the bus lane,DEMO-C001,DEMO-D001,Nanded,2025-01-01,2025-01-07,Staff inspected and filled the affected bus lane.,SYNTHETIC_DEMO
