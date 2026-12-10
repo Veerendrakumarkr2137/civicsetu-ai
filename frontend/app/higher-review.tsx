@@ -72,6 +72,7 @@ function ReviewCard({ review, caseStatus, busy, mutate }: {
       </select></label>}
       <label>Decision and reasons<textarea value={note} rows={3} minLength={10} maxLength={2400} required
         onChange={event => setNote(event.target.value)} /></label>
+      {note.trim().length < 10 && <p className="small muted">Describe the decision and its reason in at least 10 characters.</p>}
       <button className="primary" disabled={busy || note.trim().length < 10}>Record review decision</button>
     </form>}
   </article>;
@@ -108,6 +109,7 @@ export default function HigherReviewPanel({ record, actor, busy, mutate }: {
         </select></label>
         <label>What should the reviewer examine?<textarea rows={3} minLength={10} maxLength={2400} required
           value={reason} onChange={event => setReason(event.target.value)} /></label>
+        {reason.trim().length < 10 && <p className="small muted">Describe the concern in at least 10 characters.</p>}
         <button className="primary" disabled={busy || reason.trim().length < 10}>Send review request</button>
       </form>
     </details>}
@@ -119,6 +121,7 @@ export default function HigherReviewPanel({ record, actor, busy, mutate }: {
       }}>
         <label>Referral reason<textarea rows={3} minLength={10} maxLength={2400} required
           value={reason} onChange={event => setReason(event.target.value)} /></label>
+        {reason.trim().length < 10 && <p className="small muted">Enter at least 10 characters explaining why you are referring this case.</p>}
         <button className="primary" disabled={busy || reason.trim().length < 10}>Send to department head</button>
       </form>
     </details>}

@@ -162,6 +162,15 @@ def active_order(db, case):
     return db.scalar(select(WorkOrder).where(WorkOrder.grievance == case.id, WorkOrder.cycle == case.rejected))
 
 
+def citizen_disputes(db, case):
+    return db.scalar(select(func.count()).select_from(Feedback).where(
+        Feedback.grievance == case.id, Feedback.decision == "reject"
+    ))
+
+
+FIELD_STAGES = {"ASSIGNED", "CORRECTIVE_ACTION", "IN_PROGRESS", "AWAITING_SUPERVISOR_VERIFICATION"}
+
+
 def field_teams(db, case):
     supervisors = [row.profile for row in eligible_staff(db, case, "supervisor")]
     return db.execute(select(Membership.profile, Membership.supervisor).join(Profile, Profile.id == Membership.profile).where(
@@ -198,6 +207,23 @@ def dispatch_work(db, case, correlation):
     notice(db, case, supervisor, "A work order was assigned to your team. Capture the before photo.")
     notice(db, case, worker, "A work order was assigned to you. Start after your supervisor records the before photo.")
     notify_citizen(db, case, "A supervisor and field worker were assigned to your grievance.")
+
+
+def reconcile_field_assignment(db, case, correlation):
+    if not supervised(case) or case.status not in FIELD_STAGES:
+        return
+    order = active_order(db, case)
+    if not order or order.status == "UNASSIGNED":
+        dispatch_work(db, case, correlation)
+        return
+    candidates = field_teams(db, case)
+    if candidates and (order.worker, order.supervisor) not in candidates:
+        instructions = "The previous team is unavailable. Inspect the site and capture new photos for this work cycle."
+        if order.instructions:
+            instructions = f"{instructions}\n{order.instructions}"
+        audit(db, case, SYSTEM, "FIELD_TEAM_REPLACED", correlation, previous_cycle=order.cycle,
+              reason="The previous field team no longer has an eligible assignment.")
+        corrective_work(db, case, SYSTEM, instructions, correlation)
 
 
 def supervisor_photo(db, case, order, kind):
@@ -252,13 +278,21 @@ def submit(db, actor, draft, category, mapping, correlation):
             case.hide_identity = True
             warned_officers = eligible_staff(db, case, "officer")
             case.officer = warned_officers[0].profile if len(warned_officers) == 1 else None
-    review = (case.priority == 0 or fields["review"] or not mapping or case.sensitive or case.hide_identity
-              or (not case.officer and not supervised(case)))
+    checks = [reason for required, reason in (
+        (case.priority == 0, "Immediate safety risk requires a human decision."),
+        (case.sensitive, "The category or unclassified intake requires sensitive-case review."),
+        (case.hide_identity, "Identity protection is enabled."),
+        (not mapping, "The service has no verified route for this location."),
+        (not case.officer and not supervised(case), "No eligible receiving officer was selected."),
+        (fields["review"] and case.priority != 0 and not case.sensitive,
+         "The intake policy requires the category to be checked."),
+    ) if required]
+    review = bool(checks)
     case.acknowledgement_due = milestone_due(case, case.created, "acknowledgement_hours")
     audit(db, case, SYSTEM, "PRIORITY_SET", correlation, priority=case.priority, reason=case.priority_reason)
     state = "HUMAN_REVIEW_REQUIRED" if review else "ASSIGNED"
     transition(db, case, state, SYSTEM, correlation, model=fields["model"], policy=case.category,
-               reason="Policy or routing checks require human review." if review else "Category, jurisdiction and officer verified.",
+               reason=" ".join(checks) if review else "Category and regional routing passed the policy checks.",
                department=case.department, division=case.division, region=case.region, outcome=state)
     if case.officer:
         notice(db, case, case.officer, "New grievance for your division.")
@@ -317,7 +351,7 @@ def change_case(db, actor, case, action, correlation, note="", worker=None):
             raise HTTPException(403, "Only the assigned supervisor can acknowledge supervised field work.")
         acknowledge(db, case, actor, correlation)
     elif action == "assign":
-        check_role(actor, "officer", "supervisor")
+        check_role(actor, "officer", "supervisor", "admin")
         if supervised(case):
             raise HTTPException(409, "This grievance uses automatic assignment to a configured field team.")
         if case.status not in {"ASSIGNED", "CORRECTIVE_ACTION"} or (order and order.status != "UNASSIGNED"):
@@ -448,13 +482,22 @@ def detail(db, case, actor):
     supervisor = db.get(Profile, order.supervisor) if order and order.supervisor else None
     worker = db.get(Profile, order.worker) if order and order.worker else None
     reviews = list(db.scalars(select(CaseReview).where(CaseReview.grievance == case.id).order_by(CaseReview.created.desc())))
+    assignment_needs_staff = (supervised(case) and case.status in FIELD_STAGES
+                              and not assigned_team_is_active(db, case, order))
+    first_route = next((event for event in timeline if event.action in {"HUMAN_REVIEW_REQUIRED", "ASSIGNED"}), None)
+    first_department = db.get(Department, first_route.details["department"]) if first_route and first_route.details.get("department") else None
     return {
         **summarize(db, case, actor), "description": None if protected else case.description,
+        "department_id": case.department, "category_id": case.category,
+        "first_route": {"queue": "Routing review" if first_route.action == "HUMAN_REVIEW_REQUIRED" else "Department queue",
+                        "department": first_department.name if first_department else None,
+                        "received_at": iso(first_route.created)} if first_route else None,
         "facts": {} if protected else case.facts, "language": case.language, "policy": case.policy,
         "incident": case.incident, "version": case.version, "risk_factors": risk.factors if risk else None,
         "priority_reason": "Priority reviewed by an authorized officer." if protected else case.priority_reason,
         "impact": case.impact, "responsible_officer": officer.name if officer else None,
         "supervised": supervised(case),
+        "assignment_needs_staff": assignment_needs_staff,
         "original_deadline": iso(case.original_deadline), "acknowledgement_due": iso(case.acknowledgement_due),
         "acknowledged_at": iso(case.acknowledged_at), "progress_due": iso(case.progress_due),
         "last_progress_at": iso(case.last_progress_at),
@@ -466,7 +509,7 @@ def detail(db, case, actor):
                            actor.role == "worker" and order.status != "UNASSIGNED"
                        ) else None} if order else None,
         "workers": [{"id": row.profile, "name": row.name} for row in eligible_staff(db, case, "worker")]
-        if actor.role in {"officer", "supervisor"} else [],
+        if actor.role in {"officer", "supervisor", "admin"} and not supervised(case) else [],
         "timeline": [{"action": row.action, "role": row.role,
                       "actor": "AI_SYSTEM" if row.actor == "AI_SYSTEM" else row.role,
                       "details": {key: val for key, val in row.details.items()

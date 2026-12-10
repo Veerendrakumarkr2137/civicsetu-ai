@@ -108,7 +108,16 @@ def test_immediate_danger_remains_in_authorized_routing_review(instance):
     submitted = confirm(citizen, draft).json()
     assert submitted["status"] == "HUMAN_REVIEW_REQUIRED" and submitted["identity_hidden"]
     assert action(officer, submitted, "assign").status_code == 404
+    received = citizen.get(f"/api/cases/{submitted['id']}").json()
+    assert received["first_route"]["queue"] == "Routing review"
+    assert received["first_route"]["department"] == "Demo Roads"
+    legacy = admin.post("/api/auth/demo/legacy/DEMO-D002/officer")
+    assert legacy.status_code == 200 and legacy.json()["division"] == "DEMO-D002-DIV"
+    assert admin.get("/api/catalog").json()["can_filter_region"] is False
+    assert admin.get(f"/api/cases/{submitted['id']}").status_code == 404
+    assert admin.post("/api/auth/demo/admin").status_code == 200
     reviewed = admin.post(f"/api/cases/{submitted['id']}/review",
                           json={"category": "DEMO-C001", "note": "Verified the road authority and safety report."})
     assert reviewed.status_code == 200, reviewed.text
     assert reviewed.json()["status"] == "ASSIGNED"
+    assert reviewed.json()["first_route"] == received["first_route"]

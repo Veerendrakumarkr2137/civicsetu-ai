@@ -1,13 +1,13 @@
 from datetime import timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 
-from .cases import (SYSTEM, active_order, audit, corrective_work, dispatch_work, eligible_staff, milestone_due, notice,
-                    notify_citizen, open_reviews)
+from .cases import (SYSTEM, active_order, audit, citizen_disputes, corrective_work, eligible_staff, milestone_due, notice,
+                    notify_citizen, open_reviews, reconcile_field_assignment)
 from .db import iso, now
 from .department_flow import AUTHORITY_ROLES, PILOT_LEVELS
-from .models import Audit, CaseReview, Feedback
+from .models import Audit, CaseReview
 
 
 def review_authorities(db, case, level):
@@ -90,7 +90,7 @@ def request_review(db, case, actor, kind, reason, correlation):
 
 
 def assess_reviews(db, case, when, correlation):
-    dispatch_work(db, case, correlation)
+    reconcile_field_assignment(db, case, correlation)
     pending = list(db.scalars(open_reviews(case.id)))
     for review in pending:
         if review.level >= 3 and review.kind != "APPEAL" and case.status in {"ACCEPTED", "CLOSED"}:
@@ -129,9 +129,7 @@ def assess_reviews(db, case, when, correlation):
             create_review(db, case, kind, f"{kind}_{case.rejected}_{due.isoformat()}", reason, when, correlation)
     threshold = case.policy.get("rejection_threshold", 2)
     if case.rejected >= threshold:
-        disputes = db.scalar(select(func.count()).select_from(Feedback).where(
-            Feedback.grievance == case.id, Feedback.decision == "reject"
-        ))
+        disputes = citizen_disputes(db, case)
         if disputes >= threshold:
             create_review(db, case, "REPEATED_DISPUTES", f"REPEATED_DISPUTES_{disputes}",
                           "The citizen has repeatedly disputed the reported work.", when, correlation)

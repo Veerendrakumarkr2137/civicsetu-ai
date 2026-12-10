@@ -12,7 +12,7 @@ export const impacts: Record<Impact, string> = {
 };
 export type Catalog = {
   org: string; name: string; provenance: string; locations: string[];
-  regional: boolean; departments: DepartmentLink[]; workspace_division: string | null;
+  regional: boolean; can_filter_region?: boolean; departments: DepartmentLink[]; workspace_division: string | null;
   categories: { id: string; label: string; department: string }[];
 };
 export type Draft = {
@@ -40,17 +40,20 @@ export type HigherReview = {
 };
 export type CaseDetail = Grievance & {
   description: string | null; facts: Record<string, string>; policy: Record<string, unknown>; incident: string | null;
+  department_id: string | null; category_id: string | null;
+  first_route: { queue: string; department: string | null; received_at: string } | null;
   timeline: { action: string; actor: string; role: string; created: string; correlation: string; details: Record<string, unknown> }[];
   evidence: { id: string; kind: string; cycle: number; created: string; captured_at: string | null; accuracy: number | null }[];
   workers: { id: string; name: string }[];
   work_order: { cycle: number; status: string; worker: string | null; supervisor: string | null;
     worker_name: string | null; supervisor_name: string | null; instructions: string | null } | null;
   supervised: boolean;
+  assignment_needs_staff: boolean;
   risk_factors: Record<string, unknown> | null;
   priority_reason: string; impact: Impact; responsible_officer: string | null;
   original_deadline: string | null; acknowledgement_due: string | null; acknowledged_at: string | null;
   progress_due: string | null; last_progress_at: string | null; reviews: HigherReview[];
-  escalations: { trigger: string; notified: boolean; level: number; created: string; deadline: string; state: string }[];
+  escalations: { trigger: string; notified: boolean; level: number; created: string; deadline: string; state: string; delivery?: string }[];
 };
 export type Notification = { id: string; message: string; read: boolean; created: string; reference?: string | null };
 export type Department = { id: string; name: string; divisions: {

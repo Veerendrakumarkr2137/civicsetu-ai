@@ -30,6 +30,15 @@ DEMO_ACCOUNTS = {
 }
 
 
+def legacy_demo_staff_email(department: str, role: str) -> str:
+    code = department.rsplit(":", 1)[-1].removeprefix("DEMO-")
+    if code == "D001":
+        return DEMO_ACCOUNTS[role][0]
+    if code == "D005":
+        return DEMO_ACCOUNTS["other_officer" if role == "officer" else f"power_{role}"][0]
+    return f"{role}+{department.lower()}@civicsetu.test"
+
+
 @dataclass(frozen=True)
 class Actor:
     id: str

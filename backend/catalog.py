@@ -10,7 +10,7 @@ from urllib.request import urlopen
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .auth import DEMO_ACCOUNTS, PASSWORD
+from .auth import DEMO_ACCOUNTS, PASSWORD, legacy_demo_staff_email
 from .config import Settings
 from .db import database
 from .models import Category, Department, Division, History, Jurisdiction, Membership, Organization, Profile, Subdivision
@@ -197,7 +197,7 @@ def demo_accounts(db: Session, password: str):
                               sensitive=name == "admin" or electricity))
     for dept in set(department_ids) - {road, power}:
         for role in ("officer", "worker", "supervisor"):
-            email = f"{role}+{dept.lower()}@civicsetu.test"
+            email = legacy_demo_staff_email(dept, role)
             profile = db.scalar(select(Profile).where(Profile.email == email))
             if profile:
                 continue

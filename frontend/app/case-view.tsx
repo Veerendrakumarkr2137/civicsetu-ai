@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowLeft, Camera, Check, CheckCircle2, Clock3, FileSearch, GitMerge, History, MapPin, ShieldCheck } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowLeft, Camera, Check, CheckCircle2, Clock3, Copy, FileSearch, GitMerge, History, MapPin, ShieldCheck } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { geographyLabel } from "./geography-picker";
 import { api, date, impacts, label, priorities, type Actor, type CaseDetail, type Catalog } from "./api-client";
 import CameraProof, { attachPhoto, type CapturedPhoto } from "./camera-proof";
@@ -28,6 +28,25 @@ const factLabels: Record<string, string> = {
   anchor: "Landmark or facility", segment: "Affected road section", incident_time: "Incident time", asset: "Asset identifier",
 };
 
+function nextStep(record: CaseDetail, actor: Actor, beforePhoto: boolean) {
+  if (record.status === "HUMAN_REVIEW_REQUIRED") return "An authorized officer checks the report and approves its route.";
+  if (record.assignment_needs_staff) return "Assignment is on hold until an eligible worker and supervisor are available.";
+  if (["ASSIGNED", "CORRECTIVE_ACTION"].includes(record.status)) {
+    if (!record.work_order?.worker) return "The department assigns a field worker.";
+    if (record.supervised && !beforePhoto) return "The assigned supervisor captures the GPS before photo.";
+    return "The assigned field worker starts work and records progress.";
+  }
+  if (record.status === "IN_PROGRESS") return record.supervised ? "The assigned worker sends completed work to the supervisor for inspection."
+    : "The assigned worker records the completion evidence and submits it for verification.";
+  if (record.status === "AWAITING_SUPERVISOR_VERIFICATION") return "The assigned supervisor captures the GPS after photo, then verifies or returns the work.";
+  if (record.status === "AWAITING_CITIZEN_VERIFICATION") return actor.role === "citizen"
+    ? "Review the completion evidence and accept the work or explain what is still unresolved."
+    : "The citizen reviews the completion evidence and confirms whether the issue is resolved.";
+  if (record.status === "ACCEPTED") return "An authorized officer records the closure decision after citizen acceptance.";
+  if (record.status === "CLOSED") return "This grievance is closed. Its decisions and evidence remain available below.";
+  return "Track the department’s response here.";
+}
+
 function GrievanceProgress({ status, supervised }: { status: string; supervised: boolean }) {
   const base = stageByStatus[status] ?? 0;
   const active = status === "AWAITING_SUPERVISOR_VERIFICATION" ? 3 : base + Number(supervised && base >= 3);
@@ -45,21 +64,31 @@ function GrievanceProgress({ status, supervised }: { status: string; supervised:
 
 const evidenceLabels: Record<string, string> = { SITE_BEFORE: "Supervisor before", SITE_AFTER: "Supervisor after" };
 
-function RoutingOfficers({ identifier, category, transfer, selected, onChange }: {
+type ReceivingRoute = { category: string; officers: { id: string; name: string }[]; blocked: string | null };
+
+function RoutingOfficers({ identifier, category, transfer, selected, onChange, onResult }: {
   identifier: string; category: string; transfer?: boolean; selected: string; onChange: (id: string) => void;
+  onResult: (result: ReceivingRoute) => void;
 }) {
-  const [options, setOptions] = useState<{ id: string; name: string }[]>();
+  const [result, setResult] = useState<ReceivingRoute>();
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ category, transfer: String(!!transfer) });
-    void api<{ id: string; name: string }[]>(`/cases/${identifier}/routing-officers?${params}`, { signal: controller.signal })
-      .then(setOptions).catch(problem => { if (!controller.signal.aborted) setError((problem as Error).message); });
+    const params = new URLSearchParams({ category, transfer: String(!!transfer), readiness: "true" });
+    void api<Omit<ReceivingRoute, "category">>(`/cases/${identifier}/routing-officers?${params}`, { signal: controller.signal })
+      .then(data => {
+        if (controller.signal.aborted) return;
+        const next = { ...data, category }; setResult(next); onResult(next);
+      }).catch(problem => { if (!controller.signal.aborted) setError((problem as Error).message); });
     return () => controller.abort();
-  }, [identifier, category, transfer]);
-  if (error) return <p role="alert" className="small error-text">{error}</p>;
-  if (!options) return <p role="status" className="small muted">Checking eligible officers…</p>;
-  if (!options.length) return <p className="small muted">No eligible officer covers this service and location.</p>;
+  }, [identifier, category, transfer, onResult, attempt]);
+  if (error) return <p role="alert" className="small error-text">{error} <button type="button" className="link-button"
+    onClick={() => { setError(""); setAttempt(value => value + 1); }}>Retry receiving officer lookup</button></p>;
+  if (!result) return <p role="status" className="small muted">Checking eligible officers…</p>;
+  if (result.blocked) return <p className="alert warning">{result.blocked}</p>;
+  const options = result.officers;
+  if (!options.length) return <p className="small muted">The receiving division uses automatic field-team assignment.</p>;
   return <label>Receiving officer<select value={selected} onChange={event => onChange(event.target.value)}>
     <option value="">{options.length === 1 ? options[0].name : "Select an officer"}</option>
     {options.length > 1 && options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -88,34 +117,39 @@ function Deadline({ value }: { value: string }) {
   </p>;
 }
 
-export default function CaseView({ record, actor, catalog, onBack, onChanged }: {
+export default function CaseView({ record, actor, catalog, onBack, onChanged, onSwitchWorkspace }: {
   record: CaseDetail; actor: Actor; catalog: Catalog; onBack: () => void; onChanged: (data: CaseDetail) => void;
+  onSwitchWorkspace?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [worker, setWorker] = useState("");
-  const [route, setRoute] = useState("");
+  const [route, setRoute] = useState(record.status === "HUMAN_REVIEW_REQUIRED" ? record.category_id ?? "" : "");
   const [routeOfficer, setRouteOfficer] = useState("");
+  const [routeResult, setRouteResult] = useState<ReceivingRoute>();
   const [incidentCandidate, setIncidentCandidate] = useState("");
   const [newReference, setNewReference] = useState("");
   const [priority, setPriority] = useState<number>();
   const [priorityNote, setPriorityNote] = useState("");
   const [transferCategory, setTransferCategory] = useState("");
   const [transferOfficer, setTransferOfficer] = useState("");
+  const [transferResult, setTransferResult] = useState<ReceivingRoute>();
   const [transferNote, setTransferNote] = useState("");
+  const [copied, setCopied] = useState(false);
+  const noteHelp = useId();
   const staff = actor.role === "officer" || actor.role === "supervisor";
   const reviewer = staff || actor.role === "admin";
-  const assignedSupervisor = actor.role === "supervisor" && record.work_order?.supervisor === actor.id;
+  const assignedSupervisor = actor.role === "supervisor" && !record.assignment_needs_staff && record.work_order?.supervisor === actor.id;
   const waitingForInspection = record.status === "AWAITING_SUPERVISOR_VERIFICATION";
   const supervisorVerifying = assignedSupervisor && waitingForInspection;
   const hasSitePhoto = (kind: string) => record.evidence.some(item =>
     item.captured_at && item.kind === kind && item.cycle === record.rejections);
-  const assignable = !record.supervised && staff && ["ASSIGNED", "CORRECTIVE_ACTION"].includes(record.status) &&
+  const assignable = !record.supervised && reviewer && ["ASSIGNED", "CORRECTIVE_ACTION"].includes(record.status) &&
     (!record.work_order || record.work_order.status === "UNASSIGNED");
   const verifying = actor.role === "citizen" && record.status === "AWAITING_CITIZEN_VERIFICATION";
-  const active = actor.role === "worker" && record.status === "IN_PROGRESS";
-  const startable = actor.role === "worker" && record.work_order?.status === "ASSIGNED";
+  const active = actor.role === "worker" && !record.assignment_needs_staff && record.status === "IN_PROGRESS";
+  const startable = actor.role === "worker" && !record.assignment_needs_staff && record.work_order?.status === "ASSIGNED";
   const review = reviewer && record.status === "HUMAN_REVIEW_REQUIRED";
   const close = staff && record.status === "ACCEPTED";
   const canAcknowledge = staff && !record.acknowledged_at && (!record.supervised || assignedSupervisor || review) &&
@@ -130,6 +164,10 @@ export default function CaseView({ record, actor, catalog, onBack, onChanged }: 
     : supervisorVerifying ? "SITE_AFTER" : active && !record.supervised && !record.identity_hidden ? "AFTER"
       : canAddBefore ? "BEFORE" : canDisputePhoto ? "DISPUTE" : null;
   const waitingForBefore = startable && record.supervised && !hasSitePhoto("SITE_BEFORE");
+  const canRoute = !!routeResult && routeResult.category === route && !routeResult.blocked &&
+    (routeResult.officers.length < 2 || !!routeOfficer);
+  const canTransfer = !!transferResult && transferResult.category === transferCategory && !transferResult.blocked &&
+    (transferResult.officers.length < 2 || !!transferOfficer);
   const showActions = assignable || verifying || active || startable || review || close || canAcknowledge || supervisorVerifying;
   const base = `/cases/${record.id}`;
 
@@ -152,7 +190,8 @@ export default function CaseView({ record, actor, catalog, onBack, onChanged }: 
   function action(name: string) { void mutate("/actions", { action: name, note, worker: worker || null }); }
 
   return <div className="case-layout">
-    <button className="text-button backlink" onClick={onBack}><ArrowLeft size={17} /> Back to grievances</button>
+    <div className="control-row case-tools"><button className="text-button backlink" onClick={onBack}><ArrowLeft size={17} /> Back to grievances</button>
+      {onSwitchWorkspace && <button className="text-button" onClick={onSwitchWorkspace}>Switch demo workspace</button>}</div>
     <header className="page-title case-title">
       <div><div className="reference">{record.reference}</div><h1>{record.category ?? "Grievance under review"}</h1>
         <p><MapPin size={16} /> {geographyLabel(record.geography, record.location)}{record.department ? ` · ${record.department}` : ""}</p></div>
@@ -160,6 +199,20 @@ export default function CaseView({ record, actor, catalog, onBack, onChanged }: 
     </header>
     {error && <p className="alert danger" role="alert">{error}</p>}
     <GrievanceProgress status={record.status} supervised={record.supervised} />
+    {record.first_route && <section className="panel case-receipt" aria-label="Tracking receipt">
+      <dl className="data-pairs split">
+        <div><dt>Tracking reference</dt><dd><code>{record.reference}</code></dd></div>
+        <div><dt>First received by</dt><dd>{record.first_route.queue}{record.first_route.department ? ` · ${record.first_route.department}` : ""}</dd></div>
+        <div><dt>Current department</dt><dd>{record.department ?? "Awaiting routing review"}</dd></div>
+        <div><dt>Received</dt><dd>{date(record.first_route.received_at)}</dd></div>
+      </dl>
+      <button className="secondary" onClick={async () => {
+        try { await navigator.clipboard.writeText(record.reference); setCopied(true); }
+        catch { setError("Select the tracking reference above to copy it."); }
+      }}><Copy size={15} /> {copied ? "Reference copied" : "Copy reference"}</button>
+    </section>}
+    <p className={`alert ${record.assignment_needs_staff ? "warning" : "workflow-next"}`}><strong>Next step </strong>
+      {nextStep(record, actor, hasSitePhoto("SITE_BEFORE"))}</p>
     <div className="case-columns">
       <div className="stack">
         <section className="panel stack">
@@ -197,6 +250,7 @@ export default function CaseView({ record, actor, catalog, onBack, onChanged }: 
           </div>}
           {evidenceKind && <CameraProof key={`${record.id}-${record.rejections}-${evidenceKind}`}
             endpoint={`${base}/evidence/${evidenceKind}/capture`} disabled={busy}
+            area={geographyLabel(record.geography, record.location)}
             title={`Open camera for ${(evidenceLabels[evidenceKind] ?? evidenceKind).toLowerCase()} photo`} onSave={savePhoto} />}
         </section>}
         <HigherReviewPanel record={record} actor={actor} busy={busy} mutate={mutate} />
@@ -227,15 +281,26 @@ export default function CaseView({ record, actor, catalog, onBack, onChanged }: 
             <option value="">Select a worker</option>{record.workers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>}
           {assignable && record.workers.length === 0 && <p className="small muted">This division has no eligible field workers.</p>}
-          {review && <label>Verified category<select value={route} onChange={event => { setRoute(event.target.value); setRouteOfficer(""); }}>
-            <option value="">Select category</option>{catalog.categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          {review && <label>Verified category<select disabled={busy} value={route} onChange={event => {
+            const category = event.target.value;
+            if (category === route) return;
+            setRoute(category); setRouteOfficer(""); setRouteResult(undefined);
+          }}>
+            <option value="">Select category</option>{catalog.categories.filter(item => !record.department_id || item.department === record.department_id)
+              .map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select></label>}
           {review && route && <RoutingOfficers key={route} identifier={record.id} category={route}
-            selected={routeOfficer} onChange={setRouteOfficer} />}
+            selected={routeOfficer} onChange={setRouteOfficer} onResult={setRouteResult} />}
           {(assignable || review || active || close || verifying || supervisorVerifying) &&
             <label>{verifying ? "Reason for rejection (required if rejecting)" : supervisorVerifying ? "Inspection notes" : "Decision or progress notes"}
-            <textarea rows={4} value={note} maxLength={2400} onChange={event => setNote(event.target.value)} />
+            <textarea rows={4} value={note} maxLength={review ? 1200 : 2400} aria-describedby={review ? noteHelp : undefined}
+              placeholder={review ? "Example: Confirmed the service and its coverage for the incident location." : undefined}
+              onChange={event => setNote(event.target.value)} />
           </label>}
+          {review && <p id={noteHelp} className="small muted">Enter at least 5 characters explaining why this route is correct.
+            {(routeResult?.officers.length ?? 0) > 1 && !routeOfficer ? " Select a receiving officer as well." : ""}</p>}
+          {!review && (active || supervisorVerifying || close) && !note.trim() && <p className="small muted">
+            Add a note describing the work or your decision before continuing.</p>}
           <div className="control-row">
             {canAcknowledge && <button className="secondary" disabled={busy} onClick={() => action("acknowledge")}>Acknowledge grievance</button>}
             {assignable && <button className="primary" disabled={busy || !worker} onClick={() => action("assign")}>Assign worker</button>}
@@ -250,7 +315,7 @@ export default function CaseView({ record, actor, catalog, onBack, onChanged }: 
             </>}
             {verifying && <><button className="primary" disabled={busy} onClick={() => action("accept")}>Accept work</button>
               <button className="secondary destructive" disabled={busy || !note.trim()} onClick={() => action("reject")}>Reject work</button></>}
-            {review && <button className="primary" disabled={busy || !route || note.trim().length < 5}
+            {review && <button className="primary" disabled={busy || !canRoute || note.trim().length < 5} aria-describedby={noteHelp}
               onClick={() => void mutate("/review", { category: route, note, officer: routeOfficer || null })}>Approve routing</button>}
             {close && <button className="primary" disabled={busy || !note.trim()} onClick={() => action("close")}>Close after review</button>}
           </div>
@@ -285,17 +350,22 @@ export default function CaseView({ record, actor, catalog, onBack, onChanged }: 
               setTransferOfficer("");
             }
           }}>
-            <label>Receiving service<select value={transferCategory} required
-              onChange={event => { setTransferCategory(event.target.value); setTransferOfficer(""); }}>
+            <label>Receiving service<select value={transferCategory} required disabled={busy}
+              onChange={event => {
+                const category = event.target.value;
+                if (category === transferCategory) return;
+                setTransferCategory(category); setTransferOfficer(""); setTransferResult(undefined);
+              }}>
               <option value="">Select a receiving service</option>
-              {catalog.categories.filter(item => catalog.departments.find(dept => dept.id === item.department)?.name !== record.department)
+              {catalog.categories.filter(item => item.department !== record.department_id)
                 .map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select></label>
             {transferCategory && <RoutingOfficers key={transferCategory} identifier={record.id} category={transferCategory} transfer
-              selected={transferOfficer} onChange={setTransferOfficer} />}
+              selected={transferOfficer} onChange={setTransferOfficer} onResult={setTransferResult} />}
             <label>Transfer reason<textarea rows={2} required minLength={5} maxLength={1200} value={transferNote}
               onChange={event => setTransferNote(event.target.value)} /></label>
-            <button className="secondary" disabled={busy || !transferCategory || transferNote.trim().length < 5}>Transfer grievance</button>
+            {transferNote.trim().length < 5 && <p className="small muted">Enter at least 5 characters explaining the transfer.</p>}
+            <button className="secondary" disabled={busy || !canTransfer || transferNote.trim().length < 5}>Transfer grievance</button>
           </form>
         </details>}
         {staff && !record.sensitive && !record.identity_hidden && <section className="panel stack">
@@ -325,7 +395,8 @@ export default function CaseView({ record, actor, catalog, onBack, onChanged }: 
           {record.risk_factors ? <dl className="data-pairs">{Object.entries(record.risk_factors).map(([key, value]) =>
             <div key={key}><dt>{label(key)}</dt><dd>{formatFact(value)}</dd></div>)}</dl>
             : <p className="small muted">Risk factors appear after the first assessment.</p>}
-          {record.escalations.map(item => <p key={item.trigger} className="small"><strong>{label(item.trigger)}</strong><br />{date(item.created)} · Level {item.level}</p>)}
+          {record.escalations.map(item => <p key={item.trigger} className="small"><strong>{label(item.trigger)}</strong><br />
+            {date(item.created)} · Level {item.level}{item.delivery ? ` · ${label(item.delivery)}` : ""}</p>)}
         </section>
       </aside>
     </div>

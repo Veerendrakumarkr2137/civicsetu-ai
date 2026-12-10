@@ -13,7 +13,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from .case_reviews import assess_reviews
-from .cases import SYSTEM, active_order, assigned_officer, audit, eligible_staff, notice, notify_citizen, open_reviews
+from .cases import SYSTEM, active_order, assigned_officer, audit, citizen_disputes, eligible_staff, notice, notify_citizen, open_reviews
 from .config import Settings
 from .db import database, now
 from .models import Escalation, Grievance, History, Incident, Notice, Outbox, Risk, WebhookReceipt
@@ -99,7 +99,7 @@ def assess_one(db, case, when):
             escalation(db, case, "LEVEL_2_ESCALATION", 2, "admin", "An overdue case requires platform review.", factors, when, correlation)
         if hours(when - case.deadline) >= policy["level_3_hours"]:
             escalation(db, case, "ADMIN_INTERVENTION", 3, "admin", "An overdue case requires administrative intervention.", factors, when, correlation)
-    if case.rejected >= policy["rejection_threshold"]:
+    if case.rejected >= policy["rejection_threshold"] and citizen_disputes(db, case) >= policy["rejection_threshold"]:
         escalation(db, case, "REPEATED_REJECTIONS", 1, "supervisor", "Repeated citizen disputes require supervisor review.", factors, when, correlation)
     if case.status == "AWAITING_CITIZEN_VERIFICATION":
         order = active_order(db, case)

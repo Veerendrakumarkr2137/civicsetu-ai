@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Bell, Building2, CheckCircle2, ChevronRight, CircleAlert, ClipboardList, Clock3,
+import { Activity, ArrowRight, Bell, Building2, CheckCircle2, ChevronRight, CircleAlert, ClipboardList, Clock3,
   FileText, Layers3, LogOut, MapPin, Plus, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, date, label, priorities, roleNames, type Actor, type CaseDetail, type Catalog,
@@ -9,28 +9,36 @@ import CaseView, { Priority, Status } from "./case-view";
 import GeographyPicker, { geographyLabel, useRegionOptions } from "./geography-picker";
 import IntakeForm from "./intake-form";
 import RegionalRouting from "./regional-routing";
-import SignIn, { Brand } from "./sign-in";
-import { readWorkspaceRoute, routeForRole, writeWorkspaceRoute, type Tab, type WorkspaceRoute } from "./workspace-route";
+import SignIn, { Brand, type StaffWorkspaceHint } from "./sign-in";
+import { grievanceReference, readWorkspaceRoute, routeForRole, workspaceUrl, writeWorkspaceRoute, type Tab, type WorkspaceRoute } from "./workspace-route";
 
 type Metrics = { total: number; active: number; closed: number; attention: number; breached: number };
 type Workload = { department: string | null; division: string | null; active: number; at_risk: number; overdue: number; repeated_disputes: number };
+type WorkflowTrace = { correlation: string; reference: string; created: string; steps: {
+  action: string; status: string | null; details: Record<string, string | number>;
+}[] };
 const emptyMetrics: Metrics = { total: 0, active: 0, closed: 0, attention: 0, breached: 0 };
 const statuses = ["HUMAN_REVIEW_REQUIRED", "ASSIGNED", "IN_PROGRESS", "AWAITING_SUPERVISOR_VERIFICATION",
   "AWAITING_CITIZEN_VERIFICATION", "CORRECTIVE_ACTION", "ACCEPTED", "CLOSED"];
 const pageSize = 50;
 const nav = [
   { id: "grievances", icon: ClipboardList, title: "Grievances" },
+  { id: "routing", icon: CircleAlert, title: "Routing review" },
   { id: "report", icon: Plus, title: "Report an issue" },
   { id: "departments", icon: Layers3, title: "Department sections" },
   { id: "notifications", icon: Bell, title: "Notifications" },
   { id: "directory", icon: Building2, title: "Department directory" },
+  { id: "traces", icon: Activity, title: "Workflow traces" },
 ] as const;
 
 export default function Workspace() {
   const [actor, setActor] = useState<Actor | null>();
   const [config, setConfig] = useState<Config>();
   const [error, setError] = useState("");
-  const clearSession = useCallback(() => setActor(null), []);
+  const [staffEntry, setStaffEntry] = useState<{ hint?: StaffWorkspaceHint }>();
+  const clearSession = useCallback((entry?: { hint?: StaffWorkspaceHint }) => {
+    setStaffEntry(entry); setActor(null);
+  }, []);
 
   const connect = useCallback(async () => {
     setError("");
@@ -51,7 +59,8 @@ export default function Workspace() {
   if (!config || actor === undefined) return <main className="center-page"><Brand />
     {error ? <><p className="alert danger" role="alert">{error}</p><button className="primary" onClick={() => void connect()}>Retry connection</button></>
       : <p role="status" className="muted">Connecting to CivicSetu…</p>}</main>;
-  if (!actor) return <SignIn config={config} onLogin={(session, entry) => {
+  if (!actor) return <SignIn config={config} requestedCase={readWorkspaceRoute().reference} staffHint={staffEntry?.hint}
+    returningToStaff={!!staffEntry} onLogin={(session, entry) => {
     if (entry) writeWorkspaceRoute(routeForRole(entry, session.role), true);
     setActor(session);
   }} />;
@@ -59,25 +68,29 @@ export default function Workspace() {
 }
 
 function Dashboard({ actor, config, onLogout }: {
-  actor: Actor; config: Config; onLogout: () => void;
+  actor: Actor; config: Config; onLogout: (entry?: { hint?: StaffWorkspaceHint }) => void;
 }) {
   const [route, setRoute] = useState(() => routeForRole(readWorkspaceRoute(), actor.role));
   const activeRoute = useRef(route);
   const { tab, reference: selected = "" } = route;
-  const department = (tab === "grievances" && route.department) || "";
+  const routingInbox = tab === "routing";
+  const caseQueue = tab === "grievances" || routingInbox;
+  const department = (caseQueue && route.department) || "";
   const reportDepartment = (tab === "report" && route.department) || "";
   const [catalog, setCatalog] = useState<Catalog>();
   const [records, setRecords] = useState<Grievance[]>();
   const [paging, setPaging] = useState({ key: "", page: 0 });
   const [metrics, setMetrics] = useState<Metrics>(emptyMetrics);
   const [workload, setWorkload] = useState<Workload[]>([]);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>();
   const [departments, setDepartments] = useState<Department[]>();
+  const [traces, setTraces] = useState<WorkflowTrace[]>();
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [resume, setResume] = useState<Draft>();
   const [detail, setDetail] = useState<CaseDetail>();
   const [caseUnavailable, setCaseUnavailable] = useState(false);
   const refreshSequence = useRef(0);
+  const syncFailed = useRef(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [risk, setRisk] = useState("");
@@ -85,6 +98,7 @@ function Dashboard({ actor, config, onLogout }: {
   const [pendingReview, setPendingReview] = useState(false);
   const [queueArea, setQueueArea] = useState<Region[]>([]);
   const [error, setError] = useState("");
+  const [syncError, setSyncError] = useState("");
   const [resourceErrors, setResourceErrors] = useState<Record<string, string>>({});
   const [resourceAttempt, setResourceAttempt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -93,19 +107,26 @@ function Dashboard({ actor, config, onLogout }: {
   const citizen = actor.role === "citizen";
   const oversight = ["supervisor", "admin", "department_head", "district_authority", "state_authority"].includes(actor.role);
   const region = queueArea.at(-1)?.id ?? "";
-  const queryKey = JSON.stringify([department, region, search, status, priority, risk, pendingReview]);
+  const caseStatus = routingInbox ? "HUMAN_REVIEW_REQUIRED" : status;
+  const queryKey = JSON.stringify([department, region, search, caseStatus, priority, risk, pendingReview]);
   const page = paging.key === queryKey ? paging.page : 0;
 
-  const failure = useCallback((problem: unknown) => {
+  const failure = useCallback((problem: unknown, report: (message: string) => void = setError) => {
     if (problem instanceof ApiError && problem.status === 401) onLogout();
-    else if (!(problem instanceof DOMException && problem.name === "AbortError")) setError((problem as Error).message);
+    else if (!(problem instanceof DOMException && problem.name === "AbortError")) report((problem as Error).message);
   }, [onLogout]);
+
+  const reportSyncFailure = useCallback((problem: unknown) => {
+    syncFailed.current = true;
+    setLastSync(false);
+    failure(problem, setSyncError);
+  }, [failure]);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const sequence = ++refreshSequence.current;
     const current = () => !signal?.aborted && sequence === refreshSequence.current;
     const scopeParams = new URLSearchParams({ department, region });
-    const params = new URLSearchParams({ search, status, risk, department, region });
+    const params = new URLSearchParams({ search, status: caseStatus, risk, department, region });
     params.set("offset", String(page * pageSize));
     params.set("limit", String(pageSize + 1));
     if (priority) params.set("priority", priority);
@@ -130,26 +151,30 @@ function Dashboard({ actor, config, onLogout }: {
     const rejected = results.filter(result => result.status === "rejected");
     if (rejected.length) {
       const unauthorized = rejected.find(({ reason }) => reason instanceof ApiError && reason.status === 401);
-      setLastSync(false);
-      failure((unauthorized ?? rejected[0]).reason);
+      reportSyncFailure((unauthorized ?? rejected[0]).reason);
       return false;
     }
-    setLastSync(true); setError("");
+    syncFailed.current = false;
+    setLastSync(true); setSyncError("");
     return true;
-  }, [search, status, risk, department, region, priority, pendingReview, page, selected, tab, failure, oversight]);
+  }, [search, caseStatus, risk, department, region, priority, pendingReview, page, selected, tab, reportSyncFailure, oversight]);
 
-  const resourceFailure = useCallback((key: string, signal: AbortSignal, problem: unknown) => {
-    if (signal.aborted) return;
-    if (problem instanceof ApiError && problem.status === 401) failure(problem);
-    else setResourceErrors(previous => ({ ...previous, [key]: (problem as Error).message }));
+  const loadResource = useCallback(async <T,>(key: string, path: string, signal: AbortSignal, update: (data: T) => void) => {
+    try {
+      const data = await api<T>(path, { signal });
+      if (signal.aborted) return;
+      update(data);
+      setResourceErrors(previous => previous[key] ? { ...previous, [key]: "" } : previous);
+    } catch (problem) {
+      if (!signal.aborted) failure(problem, message => setResourceErrors(previous => ({ ...previous, [key]: message })));
+    }
   }, [failure]);
 
   useEffect(() => {
     const controller = new AbortController();
-    void api<Catalog>("/catalog", { signal: controller.signal }).then(setCatalog)
-      .catch(problem => resourceFailure("catalog", controller.signal, problem));
+    void loadResource<Catalog>("catalog", "/catalog", controller.signal, setCatalog);
     return () => controller.abort();
-  }, [resourceAttempt, resourceFailure]);
+  }, [resourceAttempt, loadResource]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -162,33 +187,37 @@ function Dashboard({ actor, config, onLogout }: {
       try {
         const snapshot = await api<{ revision: unknown[] }>("/sync", { signal: controller.signal });
         const next = JSON.stringify(snapshot.revision);
-        if (next !== revision && await refresh(controller.signal)) {
+        if ((next !== revision || syncFailed.current) && await refresh(controller.signal)) {
           revision = next;
         }
-      } catch (problem) { failure(problem); }
+      } catch (problem) {
+        if (!controller.signal.aborted) reportSyncFailure(problem);
+      }
       finally { checking = false; }
     };
     const debounce = setTimeout(() => void checkRevision(), 180);
     stream.addEventListener("update", () => void checkRevision());
     const fallback = setInterval(() => void checkRevision(), 4000);
-    const connectivity = () => setOnline(navigator.onLine);
-    connectivity();
+    const connectivity = () => {
+      setOnline(navigator.onLine);
+      if (navigator.onLine) void checkRevision();
+    };
+    setOnline(navigator.onLine);
     window.addEventListener("online", connectivity);
     window.addEventListener("offline", connectivity);
     return () => {
       clearTimeout(debounce); clearInterval(fallback); stream.close(); controller.abort();
       window.removeEventListener("online", connectivity); window.removeEventListener("offline", connectivity);
     };
-  }, [refresh, failure]);
+  }, [refresh, reportSyncFailure]);
 
   useEffect(() => {
     const controller = new AbortController();
-    if (tab === "directory") void api<Department[]>("/admin/directory", { signal: controller.signal }).then(setDepartments)
-      .catch(problem => resourceFailure(tab, controller.signal, problem));
-    if (tab === "report") void api<Draft[]>("/drafts", { signal: controller.signal }).then(setDrafts)
-      .catch(problem => resourceFailure(tab, controller.signal, problem));
+    if (tab === "directory") void loadResource<Department[]>(tab, "/admin/directory", controller.signal, setDepartments);
+    if (tab === "traces") void loadResource<WorkflowTrace[]>(tab, "/admin/workflow-traces", controller.signal, setTraces);
+    if (tab === "report") void loadResource<Draft[]>(tab, "/drafts", controller.signal, setDrafts);
     return () => controller.abort();
-  }, [tab, resourceAttempt, resourceFailure]);
+  }, [tab, resourceAttempt, loadResource]);
 
   const showRoute = useCallback((next: WorkspaceRoute) => {
     const previous = activeRoute.current;
@@ -220,8 +249,20 @@ function Dashboard({ actor, config, onLogout }: {
     setRefreshing(false);
   }
 
-  async function signOut() {
-    try { await api("/auth/logout", { method: "POST" }); writeWorkspaceRoute({ tab: "grievances" }, true); onLogout(); }
+  async function signOut(switchWorkspace = false) {
+    try {
+      await api("/auth/logout", { method: "POST" });
+      writeWorkspaceRoute({ tab: "grievances", reference: switchWorkspace ? selected || undefined : undefined }, true);
+      const hint: StaffWorkspaceHint | undefined = detail?.department_id ? {
+        state: detail.geography[0]?.id ?? "legacy", district: detail.geography[1]?.id,
+        department: detail.department_id,
+        role: detail.supervised && !detail.assignment_needs_staff && (detail.status === "AWAITING_SUPERVISOR_VERIFICATION" ||
+          (["ASSIGNED", "CORRECTIVE_ACTION"].includes(detail.status) && !detail.evidence.some(item =>
+            item.kind === "SITE_BEFORE" && item.cycle === detail.rejections))) ? "supervisor" :
+          detail.work_order?.worker && ["ASSIGNED", "CORRECTIVE_ACTION", "IN_PROGRESS"].includes(detail.status) ? "worker" : "officer",
+      } : undefined;
+      onLogout(switchWorkspace ? { hint } : undefined);
+    }
     catch (problem) { failure(problem); }
   }
 
@@ -229,20 +270,20 @@ function Dashboard({ actor, config, onLogout }: {
     if (item.read) return;
     try {
       await api(`/notifications/${item.id}/read`, { method: "POST" });
-      setNotifications(previous => previous.map(known => known.id === item.id ? { ...known, read: true } : known));
+      setNotifications(previous => previous?.map(known => known.id === item.id ? { ...known, read: true } : known));
     } catch (problem) { failure(problem); }
   }
 
   const departmentName = catalog?.departments.find(item => item.id === (department || actor.department))?.name;
-  const title = department ? departmentName ?? "Routing review" : citizen ? "My grievances" : actor.role === "worker" ? "Assigned work" :
+  const title = routingInbox ? "Routing review" : department ? departmentName ?? "Grievance queue" : citizen ? "My grievances" : actor.role === "worker" ? "Assigned work" :
     actor.role === "state_authority" ? "State oversight" : actor.role === "district_authority" ? "District oversight" : "Grievance queue";
   const workspaceTitle = roleNames[actor.role];
-  const unseen = notifications.filter(item => !item.read).length;
+  const unseen = notifications?.filter(item => !item.read).length ?? 0;
   const hasFilters = !!(search || status || risk || region || priority || pendingReview);
   const clearFilters = () => {
     setSearch(""); setStatus(""); setRisk(""); setPriority(""); setPendingReview(false); setQueueArea([]);
   };
-  const currentSection = tab === "grievances" ? title : nav.find(item => item.id === tab)?.title;
+  const currentSection = caseQueue ? title : nav.find(item => item.id === tab)?.title;
   return <div className="shell">
     <a className="skip" href="#workspace-main">Skip to workspace</a>
     <aside className="sidebar">
@@ -251,19 +292,22 @@ function Dashboard({ actor, config, onLogout }: {
         {catalog?.workspace_division && <span>{catalog.workspace_division}</span>}</p>}
       <div className="nav-group">
         <nav aria-label="Workspace navigation">
-          {nav.filter(item => (item.id !== "report" || citizen) && (item.id !== "directory" || actor.role === "admin"))
+          {nav.filter(item => routeForRole({ tab: item.id }, actor.role).tab === item.id)
             .map(({ id, icon: Icon, title: name }) =>
               <button key={id} onClick={() => {
                 if (id === "report") report();
-                else { if (id === "grievances") setPendingReview(false); navigate(id); }
-              }} aria-current={tab === id ? "page" : undefined}>
+                else if (id === "routing") { clearFilters(); navigate(id); }
+                else { if (id === "grievances") clearFilters(); navigate(id); }
+              }} aria-current={tab === id ? "page" : undefined}
+                aria-description={id === "notifications" && unseen > 0 ? `${unseen} unread notifications` : undefined}>
                 <Icon size={19} />{id === "grievances" ? citizen ? "My grievances" : actor.role === "worker" ? "Assigned work" : "Grievance queue" : name}
-                {id === "notifications" && unseen > 0 && <span className="nav-count">{unseen}</span>}
+                {id === "notifications" && unseen > 0 && <span className="nav-count" aria-hidden="true">{unseen}</span>}
               </button>)}
         </nav>
       </div>
       <div className="sidebar-bottom">
         {config.demo && <div className="mode"><ShieldCheck size={17} /> Simulation mode</div>}
+        {config.demo && !selected && <button onClick={() => void signOut(true)}><RefreshCw size={17} /> Switch demo workspace</button>}
         <button onClick={() => void signOut()}><LogOut size={18} /> Sign out</button>
       </div>
     </aside>
@@ -279,21 +323,26 @@ function Dashboard({ actor, config, onLogout }: {
       </header>
       <main className="workspace-main" id="workspace-main">
         {!online && <p className="alert warning" role="status">You are offline. Saved records can be refreshed after reconnecting.</p>}
-        {error && <div className="alert danger" role="alert">{error} <button className="text-button" onClick={() => void reload()}>Retry</button></div>}
+        {error && <p className="alert danger" role="alert">{error}</p>}
+        {syncError && <div className="alert danger" role="alert">{syncError} <button className="text-button" onClick={() => void reload()}>Retry</button></div>}
         {(resourceErrors.catalog || resourceErrors[tab]) && <div className="alert danger" role="alert">
           {resourceErrors.catalog || resourceErrors[tab]} <button className="text-button" onClick={() => {
             setResourceErrors({}); setResourceAttempt(value => value + 1);
           }}>Retry loading workspace data</button></div>}
-        {tab === "grievances" && selected && (detail && catalog ?
+        {caseQueue && selected && (detail && catalog ?
           <CaseView key={selected} record={detail} actor={actor} catalog={catalog} onChanged={data => { setDetail(data); void refresh(); }}
-            onBack={() => navigate("grievances", department || undefined)} /> : <section className="panel stack">
-            {caseUnavailable ? <><h1>Grievance unavailable</h1><p>Check the reference or sign in with the account that filed the grievance.</p></> :
-              !error && !resourceErrors.catalog && <p role="status" className="muted">Loading grievance…</p>}
-            <button className="text-button" onClick={() => navigate("grievances", department || undefined)}>Back to grievances</button>
+            onBack={() => navigate(routingInbox ? "routing" : "grievances", department || undefined)}
+            onSwitchWorkspace={config.demo ? () => void signOut(true) : undefined} /> : <section className="panel stack">
+            {caseUnavailable ? <><h1>Grievance unavailable</h1><p>{citizen
+              ? "Check the reference or sign in with the account that filed the grievance."
+              : "Check that your workspace covers the case’s department and area. Field workers need an active assignment. Platform admins can check their organization’s queue."}</p>
+              {config.demo && <button className="secondary" onClick={() => void signOut(true)}>Switch demo workspace</button>}</> :
+              !syncError && !resourceErrors.catalog && <p role="status" className="muted">Loading grievance…</p>}
+            <button className="text-button" onClick={() => navigate(routingInbox ? "routing" : "grievances", department || undefined)}>Back to grievances</button>
           </section>)}
-        {tab === "grievances" && !selected && <>
+        {caseQueue && !selected && <>
           <header className="page-title">
-            <div><h1>{title}</h1><p>{citizen ? "Track the status of your reports and verify completed work." :
+            <div><h1>{title}</h1><p>{routingInbox ? "Open a file to verify its category and send it to the receiving department." : citizen ? "Track the status of your reports and verify completed work." :
               actor.role === "worker" ? "Record progress and report completion for your assigned work." :
                 actor.role === "state_authority" ? "Monitor every department in your state and refer unresolved cases to department heads." :
                   actor.role === "district_authority" ? "Review unresolved work and referrals in your district." :
@@ -301,7 +350,7 @@ function Dashboard({ actor, config, onLogout }: {
             {citizen ? <button className="primary" onClick={() => report(department)}><Plus size={19} /> New grievance</button> :
               <button className="secondary" onClick={() => void reload()} disabled={refreshing}><RefreshCw size={16} /> {refreshing ? "Refreshing…" : "Refresh"}</button>}
           </header>
-          <div className="metric-grid">
+          {!routingInbox && <div className="metric-grid">
             {[{ title: "Total grievances", value: metrics.total, icon: Layers3, tint: "blue" },
               { title: "Active cases", value: metrics.active, icon: Clock3, tint: "blue" },
               { title: citizen ? "Awaiting verification" : "Needs attention", value: metrics.attention, icon: CircleAlert, tint: "amber" },
@@ -309,28 +358,34 @@ function Dashboard({ actor, config, onLogout }: {
               .map(({ title: metric, value, icon: Icon, tint }) => <div className={`metric metric-${tint}`} key={metric}>
                 <div><span>{metric}</span><strong>{records ? value : "—"}</strong></div><div className={`account-icon ${tint}`}><Icon size={19} /></div>
               </div>)}
-          </div>
+          </div>}
           <section className="panel queue">
             <div className="queue-top"><div className="queue-heading"><h2>{citizen ? "Your submissions" : "Case list"}</h2>
               <p className="queue-connection"><i data-online={lastSync && online} />{lastSync && online ? "Live updates" : "Waiting for updates"}</p></div>
               <div className="filters">
-                <label className="search"><Search size={17} /><input aria-label="Search cases by reference or location" placeholder="Search by reference or location"
+                <form className="control-row" onSubmit={event => {
+                  event.preventDefault();
+                  const reference = grievanceReference(search);
+                  if (reference) navigate(tab, department || undefined, reference);
+                }}><label className="search"><Search size={17} /><input aria-label="Search cases by reference or location" placeholder="Search by reference or location"
                   value={search} onChange={event => setSearch(event.target.value)} /></label>
-                <label className="filter"><select aria-label="Filter cases by status" value={status} onChange={event => setStatus(event.target.value)}>
-                  <option value="">All statuses</option>{statuses.map(item => <option value={item} key={item}>{label(item)}</option>)}</select></label>
+                  {grievanceReference(search) && <button className="secondary" type="submit">Open by reference</button>}
+                </form>
+                {!routingInbox && <label className="filter"><select aria-label="Filter cases by status" value={status} onChange={event => setStatus(event.target.value)}>
+                  <option value="">All statuses</option>{statuses.map(item => <option value={item} key={item}>{label(item)}</option>)}</select></label>}
                 <label className="filter"><select aria-label="Filter cases by priority" value={priority} onChange={event => setPriority(event.target.value)}>
                   <option value="">All priorities</option>{priorities.map((item, index) => <option value={index} key={item}>{item}</option>)}
                 </select></label>
                 {oversight && <label className="filter"><select aria-label="Filter cases by SLA risk" value={risk} onChange={event => setRisk(event.target.value)}>
                   <option value="">All SLA levels</option><option value="AT_RISK">At risk</option><option value="BREACHED">Breached</option>
                 </select></label>}
-                {actor.role !== "worker" && <label className="check">
+                {!routingInbox && actor.role !== "worker" && <label className="check">
                   <input type="checkbox" checked={pendingReview} onChange={event => setPendingReview(event.target.checked)} />
                   {oversight ? "My higher reviews" : "Pending higher review"}
                 </label>}
                 {hasFilters && <button className="text-button" onClick={clearFilters}>Clear filters</button>}
               </div>
-              {catalog?.regional && <details className="queue-region">
+              {catalog?.regional && catalog.can_filter_region !== false && <details className="queue-region">
                 <summary><MapPin size={15} /> Filter by region{queueArea.length ? ` · ${geographyLabel(queueArea)}` : ""}</summary>
                 <div className="subpanel stack">
                   <GeographyPicker value={queueArea} context="filter" legend="Grievance location" onChange={setQueueArea} />
@@ -342,7 +397,11 @@ function Dashboard({ actor, config, onLogout }: {
               <thead role="rowgroup"><tr role="row"><th scope="col">Reference</th><th scope="col">Issue</th><th scope="col">Location</th>
                 <th scope="col">Priority</th><th scope="col">Status</th><th scope="col">SLA deadline</th></tr></thead>
               <tbody role="rowgroup">{records.slice(0, pageSize).map(record => <tr role="row" key={record.id}>
-                <td role="cell"><button className="link-button reference" onClick={() => open(record)}>{record.reference}</button></td>
+                <td role="cell"><a className="link-button reference" href={workspaceUrl({ tab, department: department || undefined, reference: record.reference })}
+                  onClick={event => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault(); navigate(tab, department || undefined, record.reference);
+                  }}>{record.reference}</a></td>
                 <td role="cell"><strong>{record.category ?? "Pending classification"}</strong><small>{record.department ?? "Awaiting routing"}</small></td>
                 <td role="cell">{record.location}{record.geography.length > 0 && <small>{record.geography.filter(item => item.kind !== "subdistrict").map(item => item.name).join(" › ")}</small>}</td>
                 <td role="cell"><Priority value={record.priority} /></td>
@@ -352,8 +411,11 @@ function Dashboard({ actor, config, onLogout }: {
               </tr>)}</tbody>
             </table></div> : <div className="empty">
               <span className="account-icon"><FileText size={24} /></span>
-              <h3>{records ? (hasFilters ? "No matching grievances" : "No grievances yet") : "Loading grievances…"}</h3>
-              {records && <p>{hasFilters ? "Try a different reference or filter." : citizen ? "Submit a report to start tracking a civic issue." : "Grievances appear here when they enter your scope."}</p>}
+              <h3>{records ? (hasFilters ? "No matching grievances" : routingInbox ? "No cases awaiting routing review" :
+                actor.role === "worker" ? "No assigned work" : "No grievances yet") : "Loading grievances…"}</h3>
+              {records && <p>{hasFilters ? "Try a different reference or filter." : citizen ? "Submit a report to start tracking a civic issue." :
+                actor.role === "worker" ? "Cases appear here after assignment to this worker. Check the department and division shown in your workspace." :
+                  "This queue shows cases in your department and jurisdiction. Check the department and division if an expected case is missing."}</p>}
               {records && citizen && !hasFilters && <button className="secondary" onClick={() => report(department)}>Report an issue <ArrowRight size={16} /></button>}
             </div>}
             {(page > 0 || (records?.length ?? 0) > pageSize) && <nav className="case-pages control-row" aria-label="Grievance pages">
@@ -363,7 +425,7 @@ function Dashboard({ actor, config, onLogout }: {
                 onClick={() => setPaging({ key: queryKey, page: page + 1 })}>Next</button>
             </nav>}
           </section>
-          {oversight && <section className="panel stack"><h2>Department workload</h2>
+          {oversight && !routingInbox && <section className="panel stack"><h2>Department workload</h2>
             {workload.length ? <div className="table-wrap"><table>
               <thead><tr><th scope="col">Department</th><th scope="col">Division</th><th scope="col">Active</th><th scope="col">At risk</th>
                 <th scope="col">Overdue</th><th scope="col">Repeated disputes</th></tr></thead>
@@ -385,16 +447,17 @@ function Dashboard({ actor, config, onLogout }: {
               {item.fields.description.slice(0, 80)} <ArrowRight size={15} /></button>)}
             {resume && <button className="text-button" onClick={() => setResume(undefined)}>Start a new draft</button>}
           </details>}
-          {catalog ? <IntakeForm key={resume?.id ?? "new"} initial={resume} department={resume ? "" : reportDepartment}
+          {catalog ? <IntakeForm key={resume?.id ?? "new"} initial={resume} department={resume ? "" : reportDepartment} demo={config.demo}
             catalog={catalog} voice={config.speech} onSubmitted={record => open(record, true)} /> :
             <p role="status" className="muted">Loading the incident directory…</p>}
         </>}
         {tab === "departments" && catalog && <DepartmentSections catalog={catalog} citizen={citizen} admin={actor.role === "admin"}
+          onRouting={() => { clearFilters(); navigate("routing"); }}
           onQueue={dept => { clearFilters(); navigate("grievances", dept); }}
           onReport={report} />}
         {tab === "notifications" && <>
           <header className="page-title"><div><h1>Notifications</h1><p>Assignment, progress, and verification updates for your workspace.</p></div></header>
-          <section className="panel stack">{notifications.length ? notifications.map(item => <div className="notification" key={item.id}>
+          <section className="panel stack">{notifications?.length ? notifications.map(item => <div className="notification" key={item.id}>
             <span className={`account-icon ${item.read ? "" : "teal"}`}><Bell size={17} /></span>
             <div><strong>{item.message}</strong><small>{date(item.created)}</small></div>
             {(item.reference || !item.read) && <div className="notification-actions">
@@ -403,20 +466,42 @@ function Dashboard({ actor, config, onLogout }: {
               }}>Open grievance <ArrowRight size={15} /></button>}
               {!item.read && <button className="text-button" onClick={() => void markRead(item)}>Mark read</button>}
             </div>}
-          </div>) : <p className="muted">No notifications yet.</p>}</section>
+          </div>) : <p className="muted" role="status">{notifications ? "No notifications yet." :
+            syncError ? "Notifications are temporarily unavailable." : "Loading notifications…"}</p>}</section>
         </>}
-        {tab === "directory" && <Directory departments={departments} catalog={catalog} demo={config.demo} onUpdated={() => {
-          void api<Department[]>("/admin/directory").then(setDepartments).catch(failure);
-          void api<Catalog>("/catalog").then(setCatalog).catch(failure);
-        }} />}
+        {tab === "directory" && <Directory departments={departments} catalog={catalog} demo={config.demo}
+          onUpdated={() => setResourceAttempt(value => value + 1)} />}
+        {tab === "traces" && <>
+          <header className="page-title"><div><h1>Workflow traces</h1>
+            <p>Inspect the system’s recent classification, routing, and escalation decisions.</p></div>
+            <button className="secondary" onClick={() => setResourceAttempt(value => value + 1)}><RefreshCw size={16} /> Refresh traces</button>
+          </header>
+          <section className="panel stack">
+            {traces?.map(trace => <details key={`${trace.reference}-${trace.correlation}`} className="directory-item">
+              <summary>{trace.reference} · {date(trace.created)} · {trace.steps.length} system steps</summary>
+              <div className="subpanel stack">
+                <div className="control-row"><button className="secondary" onClick={() => navigate("grievances", undefined, trace.reference)}>
+                  Open grievance <ArrowRight size={15} /></button><code className="small preserve">{trace.correlation}</code></div>
+                <ol className="timeline">{trace.steps.map((step, index) => <li key={`${step.action}-${index}`}>
+                  <div><strong>{label(step.action)}</strong>{step.status && <span>{label(step.status)}</span>}</div>
+                  <dl className="data-pairs">{Object.entries(step.details).map(([key, value]) => <div key={key}>
+                    <dt>{label(key)}</dt><dd>{key === "confidence" && typeof value === "number" ? `${Math.round(value * 100)}%` : value}</dd>
+                  </div>)}</dl>
+                </li>)}</ol>
+              </div>
+            </details>)}
+            {!traces && !resourceErrors.traces && <p role="status" className="muted">Loading workflow traces…</p>}
+            {traces?.length === 0 && <p className="muted">Submit a grievance to see its system decisions here.</p>}
+          </section>
+        </>}
         <footer className="workspace-footer">{catalog ? `${catalog.name} · ${catalog.provenance}` : "CivicSetu AI"}<span>All times shown in IST</span></footer>
       </main>
     </div>
   </div>;
 }
 
-function DepartmentSections({ catalog, citizen, admin, onQueue, onReport }: {
-  catalog: Catalog; citizen: boolean; admin: boolean; onQueue: (id: string) => void; onReport: (id: string) => void;
+function DepartmentSections({ catalog, citizen, admin, onQueue, onReport, onRouting }: {
+  catalog: Catalog; citizen: boolean; admin: boolean; onQueue: (id: string) => void; onReport: (id: string) => void; onRouting: () => void;
 }) {
   const [search, setSearch] = useState("");
   const options = catalog.departments.filter(item => item.name.toLowerCase().includes(search.trim().toLowerCase()));
@@ -442,8 +527,8 @@ function DepartmentSections({ catalog, citizen, admin, onQueue, onReport }: {
     <div className="department-grid">
       {admin && !search && <article className="panel department-card stack">
         <div className="account-icon amber"><ClipboardList size={20} /></div><h2>Routing review</h2>
-        <p className="small muted">Reports waiting for a receiving department.</p>
-        <button className="secondary" onClick={() => onQueue("unassigned")}>Open review queue <ArrowRight size={16} /></button>
+        <p className="small muted">Reports that still need routing approval, including cases with a suggested department.</p>
+        <button className="secondary" onClick={onRouting}>Open review queue <ArrowRight size={16} /></button>
       </article>}
       {(search || !main.length ? options : main).map(departmentCard)}
     </div>

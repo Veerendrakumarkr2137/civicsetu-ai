@@ -3,6 +3,7 @@
 import { Camera, MapPin } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api-client";
+import { drawProofStamp, proofStampHeight } from "./proof-stamp";
 
 export type CapturedPhoto = {
   jpeg: Blob;
@@ -32,20 +33,7 @@ function readPosition() {
   });
 }
 
-function takeFrame(video: HTMLVideoElement) {
-  const width = video.videoWidth;
-  const height = video.videoHeight;
-  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !width || !height ||
-      !video.srcObject || !(video.srcObject as MediaStream).active) {
-    throw new Error("The camera is unavailable. Close and reopen it to try again.");
-  }
-  const canvas = document.createElement("canvas");
-  const scale = Math.min(1, 2400 / Math.max(width, height));
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  const drawing = canvas.getContext("2d");
-  if (!drawing) throw new Error("This browser could not capture a photograph.");
-  drawing.drawImage(video, 0, 0, canvas.width, canvas.height);
+function encodeJpeg(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(jpeg => {
       if (jpeg) resolve(jpeg);
@@ -54,8 +42,34 @@ function takeFrame(video: HTMLVideoElement) {
   });
 }
 
-export default function CameraProof({ title, endpoint, version, disabled, onCaptured, onSave }: {
+async function takeFrame(video: HTMLVideoElement, area: string, position: CapturedPhoto["location"]) {
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !width || !height ||
+      !video.srcObject || !(video.srcObject as MediaStream).active) {
+    throw new Error("The camera is unavailable. Close and reopen it to try again.");
+  }
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, 2398 / Math.max(width, height + proofStampHeight(width)));
+  canvas.width = Math.round(width * scale);
+  const frameHeight = Math.round(height * scale);
+  canvas.height = frameHeight + proofStampHeight(canvas.width);
+  const drawing = canvas.getContext("2d");
+  if (!drawing) throw new Error("This browser could not capture a photograph.");
+  drawing.drawImage(video, 0, 0, canvas.width, frameHeight);
+  const stamp = { area, latitude: position.latitude, longitude: position.longitude,
+    accuracy: position.accuracy, capturedMs: position.captured_ms };
+  // The exact coordinates are available in this device's preview and the private capture metadata.
+  drawProofStamp(drawing, frameHeight, stamp, false);
+  const jpeg = await encodeJpeg(canvas);
+  drawProofStamp(drawing, frameHeight, stamp, true);
+  const preview = await encodeJpeg(canvas);
+  return { jpeg, preview };
+}
+
+export default function CameraProof({ title, area, endpoint, version, disabled, onCaptured, onSave }: {
   title: string;
+  area: string;
   endpoint: string;
   version?: number;
   disabled: boolean;
@@ -142,14 +156,20 @@ export default function CameraProof({ title, endpoint, version, disabled, onCapt
         throw new Error("Location accuracy must be within 100 metres. Enable precise location and try again from an open area.");
       }
       const capturedMs = Date.now();
-      const jpeg = await takeFrame(source);
-      if (request.signal.aborted) return;
-      const proof = { jpeg, location: {
+      const positionMs = Math.floor(position.timestamp);
+      const positionAge = capturedMs - positionMs;
+      if (!Number.isFinite(positionAge) || positionAge < 0 || positionAge > 15_000) {
+        throw new Error("The location reading is stale. Wait for a fresh location and take another photograph.");
+      }
+      const location = {
         id: session.id, latitude: position.coords.latitude, longitude: position.coords.longitude,
-        accuracy: position.coords.accuracy, captured_ms: capturedMs, position_ms: Math.round(position.timestamp),
-      } };
+        accuracy: position.coords.accuracy, captured_ms: capturedMs, position_ms: positionMs,
+      };
+      const images = await takeFrame(source, area, location);
+      if (request.signal.aborted) return;
+      const proof = { jpeg: images.jpeg, location };
       setPhoto(proof);
-      setPreview(URL.createObjectURL(jpeg));
+      setPreview(URL.createObjectURL(images.preview));
       onCaptured?.(proof);
       closeCamera();
     } catch (problem) {
@@ -162,12 +182,13 @@ export default function CameraProof({ title, endpoint, version, disabled, onCapt
   return <div className="stack camera-proof">
     {opened && <video ref={video} autoPlay muted playsInline aria-label="Live camera preview"
       onCanPlay={() => setReady(true)} />}
-    {photo && <div className="stack">
+    {photo && <figure className="stack">
       {/* The camera preview is a local object URL. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {preview && <img src={preview} alt="Captured proof preview" />}
-      <p className="small muted"><MapPin size={15} /> Location captured · within {Math.ceil(photo.location.accuracy)} m</p>
-    </div>}
+      <figcaption className="small muted"><MapPin size={15} /> {area || "GPS capture"} · location accuracy ±{Math.ceil(photo.location.accuracy)} m.
+        The saved photo shows the approximate GPS area.</figcaption>
+    </figure>}
     <div className="control-row">
       {!opened && !phase && !photo && <button className="secondary" type="button" disabled={disabled}
         onClick={() => void openCamera()}><Camera size={17} />{title}</button>}

@@ -30,8 +30,20 @@ const confirmationCopy = {
   },
 };
 
-export default function IntakeForm({ catalog, voice, initial, department, onSubmitted }: {
-  catalog: Catalog; voice: boolean; initial?: Draft; department?: string; onSubmitted: (grievance: Grievance) => void;
+const demoExamples = [
+  { label: "Routine pothole report", impact: "community",
+    description: "There is a deep pothole in the left lane near Market Junction. Drivers are swerving around it.",
+    answers: { anchor: "Market Junction", segment: "Left lane" } },
+  { label: "Exposed live wire", impact: "immediate",
+    description: "An exposed live wire is hanging beside the east gate of the public market.",
+    answers: { anchor: "Public market east gate", incident_time: "This morning" } },
+  { label: "Related pothole report", impact: "individual",
+    description: "A pothole in the left lane near Market Junction is forcing vehicles to swerve.",
+    answers: { anchor: "Market Junction", segment: "Left lane" } },
+] satisfies { label: string; impact: Impact; description: string; answers: Record<string, string> }[];
+
+export default function IntakeForm({ catalog, voice, demo, initial, department, onSubmitted }: {
+  catalog: Catalog; voice: boolean; demo: boolean; initial?: Draft; department?: string; onSubmitted: (grievance: Grievance) => void;
 }) {
   const [language, setLanguage] = useState<Language>(initial?.fields.language ?? "en");
   const [description, setDescription] = useState(initial?.fields.description ?? "");
@@ -76,6 +88,22 @@ export default function IntakeForm({ catalog, voice, initial, department, onSubm
   }, []);
 
   function change() { editRevision.current += 1; setDirty(true); setConfirmed(false); setPhoto(undefined); }
+
+  async function loadExample(example: typeof demoExamples[number]) {
+    if (busy || draft || description.trim()) return;
+    setWorking(true); setError("");
+    try {
+      const next = await api<Draft>(`/drafts?organization=${encodeURIComponent(catalog.org)}`, {
+        method: "POST",
+        body: JSON.stringify({ description: example.description, impact: example.impact,
+          answers: example.answers, region: "H-KA-200102" }),
+      });
+      setLanguage(next.fields.language); setDescription(next.fields.description); setImpact(example.impact);
+      setGeography(next.fields.geography ?? []); setAnswers(next.fields.answers); setQuestions(next.fields.questions);
+      setDraft(next); setDirty(false); setConfirmed(false); setPhoto(undefined);
+    } catch (problem) { setError((problem as Error).message); }
+    finally { setWorking(false); }
+  }
 
   async function transcribe(audio: Blob, name: string) {
     const body = new FormData();
@@ -160,6 +188,12 @@ export default function IntakeForm({ catalog, voice, initial, department, onSubm
   return <div className="intake-columns">
     <form id={formId} className="panel stack" onSubmit={review}>
       <div className="panel-heading"><span className="account-icon"><ClipboardList size={20} /></span><h2>Complaint details</h2></div>
+      {demo && catalog.regional && !department && !draft && !description && <details>
+        <summary>Try a sample grievance</summary>
+        <p className="small muted subpanel">Load a synthetic draft for Karnataka and review it before filing.</p>
+        <div className="control-row subpanel">{demoExamples.map(example => <button key={example.label}
+          type="button" className="secondary" disabled={busy} onClick={() => void loadExample(example)}>{example.label}</button>)}</div>
+      </details>}
       <fieldset className="stack intake-fields" disabled={working}>
       <label>Intake language <select value={language} onChange={event => { setLanguage(event.target.value as Language); change(); }}>
         <option value="en">English</option><option value="hi">हिन्दी</option><option value="mr">मराठी</option>
@@ -219,6 +253,7 @@ export default function IntakeForm({ catalog, voice, initial, department, onSubm
           <p className="alert warning">No routing coverage is configured for this category and location. Your report will go to routing review.</p>}
         {draft.fields.ready && !dirty && <CameraProof key={`${draft.id}-${draft.version}`}
           endpoint={`/drafts/${draft.id}/capture`} version={draft.version}
+          area={geographyLabel(draft.fields.geography, draft.fields.location)}
           title="Open camera for before photo (optional)" disabled={working} onCaptured={setPhoto} />}
         {showConfirmationHelp && <div className="alert warning confirmation-help" id={fieldId("confirmation-help")} lang={language}>
           <p>{missing.length > 0 ? confirmation.missing : confirmation.updated}</p>

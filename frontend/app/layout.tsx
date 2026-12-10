@@ -16,5 +16,10 @@ const geist = localFont({
 });
 
 export default function RootLayout({ children }: { children: ReactNode }) {
-  return <html lang="en" className={geist.variable}><body>{children}</body></html>;
+  return (
+    <html lang="en" className={geist.variable}>
+      {/* Browser extensions can add body attributes before React hydrates. */}
+      <body suppressHydrationWarning>{children}</body>
+    </html>
+  );
 }

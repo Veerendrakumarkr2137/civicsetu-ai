@@ -20,6 +20,16 @@ def attr(key, value):
     return {"key": key, "value": {"stringValue": str(value)}}
 
 
+def safe_trace_values(event):
+    details = event.details
+    values = {key: details[key] for key in ("model", "confidence", "policy", "outcome")
+              if isinstance(details.get(key), (str, int, float))}
+    history = details.get("history")
+    if history:
+        values["historical_ids"] = ", ".join(item["id"] for item in history)
+    return values
+
+
 def trace_payload(records):
     groups = defaultdict(list)
     for record in records:
@@ -32,14 +42,8 @@ def trace_payload(records):
                       "endTimeUnixNano": str(nanos(batch[-1].created) + 1_000_000),
                       "attributes": [attr("langfuse.environment", "synthetic-demo")]})
         for event in batch:
-            details = event.details
             safe = [attr("civic.actor", event.actor), attr("civic.state", event.state)]
-            for key in ("model", "confidence", "policy", "outcome"):
-                if key in details:
-                    safe.append(attr(f"civic.{key}", details[key]))
-            history = details.get("history")
-            if history:
-                safe.append(attr("civic.historical_ids", ", ".join(item["id"] for item in history)))
+            safe.extend(attr(f"civic.{key}", value) for key, value in safe_trace_values(event).items())
             spans.append({"traceId": correlation, "spanId": hex_id(f"{correlation}:{event.id}"),
                           "parentSpanId": root, "name": event.action, "attributes": safe,
                           "startTimeUnixNano": str(nanos(event.created)),

@@ -7,8 +7,8 @@ from sqlalchemy import select
 
 from backend.accountability import assess
 from backend.catalog import DEMO_ORG
-from backend.geography import SNAPSHOT, import_snapshot, seed_demo_regions
-from backend.models import Profile
+from backend.geography import SNAPSHOT, demo_staff_email, import_snapshot, seed_demo_regions
+from backend.models import Grievance, Profile, WorkOrder
 from test_geography import regional_account, regional_draft
 from test_workflow import HEADERS, action, capture_payload, client, confirm, instance, photo
 
@@ -99,3 +99,50 @@ def test_department_referral_escalates_through_dc_and_state(filed_grievance):
     review = next(item for item in state.get(path).json()["reviews"] if item["id"] == review_id)
     assert review["authority_name"] == "State authority" and review["can_act"]
     assert citizen.get(path).json()["reference"] == record["reference"]
+
+
+def test_team_replacement_keeps_case_and_photo_history(filed_grievance):
+    app, citizen, record = filed_grievance
+    path = f"/api/cases/{record['reference']}"
+    supervisor = regional_account(app, "S-29", "DEMO-D001", "supervisor")
+    worker = regional_account(app, "S-29", "DEMO-D001", "worker")
+    admin = client(app, "admin")
+    capture_site(supervisor, path, "SITE_BEFORE")
+    assert action(worker, record, "start").status_code == 200
+    original = citizen.get(path).json()
+    with app.state.sessions.begin() as db:
+        division = db.get(Grievance, record["id"]).division
+        db.add(Profile(email="backup-worker@civicsetu.test", name="Backup field worker"))
+    worker_email = demo_staff_email("S-29", "DEMO-D001", "worker")
+    common = {"role": "worker", "department": "DEMO-D001", "division": division,
+              "supervisor_email": demo_staff_email("S-29", "DEMO-D001", "supervisor")}
+
+    def set_membership(email, active):
+        result = admin.post("/api/admin/staff", json=common | {"email": email, "active": active})
+        assert result.status_code == 200, result.text
+
+    set_membership(worker_email, False)
+    assess(app.state.sessions)
+    stalled = citizen.get(path).json()
+    assert stalled["status"] == "IN_PROGRESS" and stalled["assignment_needs_staff"]
+    set_membership("backup-worker@civicsetu.test", True)
+    assess(app.state.sessions)
+    moved = citizen.get(path).json()
+    assert moved["reference"] == original["reference"] and moved["original_deadline"] == original["original_deadline"]
+    assert moved["status"] == "CORRECTIVE_ACTION" and not moved["assignment_needs_staff"]
+    assert moved["work_order"]["worker_name"] == "Backup field worker" and moved["work_order"]["cycle"] == 1
+    assert moved["evidence"] == original["evidence"]
+    assert any(event["action"] == "FIELD_TEAM_REPLACED" for event in moved["timeline"])
+    set_membership(worker_email, True)
+    set_membership("backup-worker@civicsetu.test", False)
+    assess(app.state.sessions)
+    assess(app.state.sessions)
+    reassigned = citizen.get(path).json()
+    assert reassigned["work_order"]["cycle"] == 2
+    assert all(event["trigger"] != "REPEATED_REJECTIONS" for event in reassigned["escalations"])
+    with app.state.sessions() as db:
+        past = list(db.scalars(select(WorkOrder.status).where(WorkOrder.grievance == record["id"], WorkOrder.cycle < 2)))
+    assert past == ["SUPERSEDED", "SUPERSEDED"]
+    assert action(worker, record, "start").status_code == 422
+    capture_site(supervisor, path, "SITE_BEFORE")
+    assert action(worker, record, "start").status_code == 200

@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowRight, ArrowUpRight, BellRing, Building2, ClipboardCheck, ClipboardList, HardHat, Landmark, MapPin, Search, ShieldCheck, UsersRound } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BellRing, Building2, ChevronDown, ClipboardCheck, ClipboardList, Droplets, HardHat,
+  HeartPulse, Landmark, MapPin, Route, Search, ShieldCheck, Trash2, UsersRound } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type Actor, type Config, type DepartmentLink } from "./api-client";
+import { api, type Actor, type Config, type DepartmentLink, type Role } from "./api-client";
 import { useRegionOptions } from "./geography-picker";
 import { grievanceReference, type WorkspaceRoute } from "./workspace-route";
 
@@ -24,22 +25,46 @@ const accounts = [
 ];
 
 const reportSteps = [
-  { title: "Describe the issue", text: "Tell us what happened and choose the incident location so the report can reach the right department.", icon: MapPin },
-  { title: "Follow the response", text: "Use your grievance reference to see who is handling the issue, the deadline, and any escalation.", icon: ClipboardList },
-  { title: "Verify the work", text: "Review the department’s response and proof. You can reopen the issue if it is still unresolved.", icon: ClipboardCheck },
+  { title: "Report and confirm", text: "Describe the issue, choose its location, and review the draft before submitting.", icon: MapPin },
+  { title: "Track the response", text: "Use your reference to see the department, deadline, and next step. Sensitive reports go to an authorized reviewer.", icon: ClipboardList },
+  { title: "Review the work", text: "Check the completion response and any GPS evidence. Accept the result or ask the department to do more work.", icon: ClipboardCheck },
+  { title: "Request higher review", text: "Report inaction or appeal a resolution from your grievance page. Follow the review and its decision there.", icon: ShieldCheck },
+];
+
+const featuredServices = [
+  { icon: Droplets, description: "Pipeline leaks, water quality, and supply interruptions", tone: "water" },
+  { icon: Trash2, description: "Missed waste collection, dumping, and blocked drains", tone: "sanitation" },
+  { icon: HeartPulse, description: "Public health centre facilities and sanitation concerns", tone: "health" },
+  { icon: Route, description: "Potholes, damaged roads, and broken footpaths", tone: "roads" },
+];
+
+const citizenQuestions = [
+  { question: "What should I include in a report?", answer: "Describe what happened and who is affected. Choose the incident location and include a nearby landmark or facility so the department can find the site." },
+  { question: "What if I lose my tracking reference?", answer: "Sign in to the account that filed the report. Open My grievances to find its reference and latest status." },
+  { question: "How do I provide photo evidence?", answer: "Use the in-app camera and grant camera and precise-location access. When a photo is required, the case shows who needs to capture it and at which stage." },
+  { question: "What if the work is delayed or incomplete?", answer: "Open the grievance and look under Higher-authority review to report lack of action. When asked to verify completed work, you can reject it with a reason to request corrective work." },
 ];
 
 type SignInSection = "report" | "department" | "track" | "staff";
+type StaffRole = Exclude<Role, "citizen" | "admin">;
+export type StaffWorkspaceHint = { state: string; district?: string; department?: string; role?: StaffRole };
 
-export default function SignIn({ config, onLogin }: { config: Config; onLogin: (actor: Actor, entry?: WorkspaceRoute) => void }) {
+export default function SignIn({ config, requestedCase, staffHint, returningToStaff, onLogin }: { config: Config; requestedCase?: string;
+  staffHint?: StaffWorkspaceHint; returningToStaff?: boolean;
+  onLogin: (actor: Actor, entry?: WorkspaceRoute) => void }) {
   const [pending, setPending] = useState("");
   const signingIn = useRef(false);
   const [error, setError] = useState<{ message: string; section: SignInSection }>();
-  const [entry, setEntry] = useState<WorkspaceRoute>();
+  const [entry, setEntry] = useState<WorkspaceRoute | undefined>(() => requestedCase ? { tab: "grievances", reference: requestedCase } : undefined);
   const [departments, setDepartments] = useState<DepartmentLink[]>([]);
   const [departmentError, setDepartmentError] = useState("");
   const [departmentAttempt, setDepartmentAttempt] = useState(0);
   const pilot = departments.filter(item => item.pilot_order != null).sort((a, b) => a.pilot_order! - b.pilot_order!);
+  const staffDestination: WorkspaceRoute = { tab: "grievances", reference: entry?.reference };
+
+  useEffect(() => {
+    if (returningToStaff) document.getElementById("workspace-access")?.scrollIntoView();
+  }, [returningToStaff]);
 
   useEffect(() => {
     if (!config.demo) return;
@@ -96,13 +121,15 @@ export default function SignIn({ config, onLogin }: { config: Config; onLogin: (
 
   return <div className="portal">
     <a className="skip" href="#public-services">Skip to public services</a>
-    <header className="portal-header">
+    <header className="portal-header" id="portal-top">
       <div className="portal-wrap portal-header-inner">
         <Brand descriptor />
         <nav aria-label="Public navigation">
+          {config.demo && <a className="portal-help" href="#report-departments">Departments</a>}
           <a className="portal-help" href="#how-it-works">How it works</a>
-          <a className="secondary" href="#workspace-access" onClick={() => setEntry({ tab: "grievances" })}>Staff access <ArrowUpRight size={15} /></a>
+          <a className="portal-help" href="#citizen-help">Help</a>
         </nav>
+        <a className="secondary portal-staff-link" href="#workspace-access" onClick={() => setEntry(staffDestination)}>Staff access <ArrowUpRight size={15} /></a>
       </div>
     </header>
     <main id="public-services">
@@ -110,8 +137,8 @@ export default function SignIn({ config, onLogin }: { config: Config; onLogin: (
         <div className="portal-wrap portal-hero-grid">
           <div className="portal-intro">
             {config.demo && <p className="portal-demo"><i /> Demonstration portal</p>}
-            <h1>Report a civic issue</h1>
-            <p className="portal-lead">Report problems with roads, water, waste collection, and other local services. Follow the response from the responsible department.</p>
+            <h1>Report a <span>civic issue</span></h1>
+            <p className="portal-lead">Tell us what needs attention in your area. Track the department’s response and check the work before your case closes.</p>
             <div className="portal-actions">
               {config.demo ? <button className="primary" type="button" disabled={!!pending}
                 onClick={() => demoSignIn("citizen", "report", { tab: "report" })}>Report an issue <ArrowRight size={18} /></button> :
@@ -121,15 +148,17 @@ export default function SignIn({ config, onLogin }: { config: Config; onLogin: (
             {pending === "citizen" && <p className="small muted" role="status">Opening the citizen portal…</p>}
             {error?.section === "report" && <p role="alert" className="alert danger">{error.message}</p>}
           </div>
-          <div className="portal-photo">
-            <Image src="/civic-street.png" alt="Field inspector discussing a road issue with a resident"
-              fill sizes="(max-width: 720px) 100vw, (max-width: 1300px) 52vw, 660px" preload />
-          </div>
+          <figure className="portal-photo">
+            <Image src="/civic-street-hero.webp" alt="Field inspectors discussing a damaged road with a resident"
+              fill sizes="(max-width: 760px) 92vw, (max-width: 1400px) 46vw, 640px" preload />
+            <figcaption><span className="portal-photo-icon"><MapPin size={17} /></span>
+              <span>Field inspection <small>Illustrative image</small></span></figcaption>
+          </figure>
         </div>
       </section>
       <div className="portal-wrap portal-services">
         <section className="portal-tracking" id="track-grievance" aria-labelledby="track-heading">
-          <div className="portal-service-heading"><span className="account-icon"><Search size={20} /></span>
+          <div className="portal-tracking-title"><span className="account-icon"><Search size={23} /></span>
             <div><h2 id="track-heading">Track a grievance</h2><p>Use the reference from your submission.</p></div></div>
           <form className="portal-tracking-form" onSubmit={track}>
             <label htmlFor="tracking-reference">Grievance reference</label>
@@ -137,17 +166,32 @@ export default function SignIn({ config, onLogin }: { config: Config; onLogin: (
               autoCapitalize="characters" autoComplete="off" spellCheck={false} />
             <button className="primary" disabled={!!pending}>Find grievance <ArrowRight size={16} /></button></div>
           </form>
-          {error?.section === "track" && <p role="alert" className="alert danger">{error.message}</p>}
           {config.demo ? <button className="text-button" disabled={!!pending} onClick={() => demoSignIn("citizen", "track", { tab: "grievances" })}>
             View my grievances <ArrowRight size={15} /></button> :
             <a className="text-button" href="#workspace-access" onClick={() => setEntry({ tab: "grievances" })}>Sign in to view my grievances <ArrowRight size={15} /></a>}
+          {error?.section === "track" && <p role="alert" className="alert danger">{error.message}</p>}
         </section>
-        {config.demo && <section className="portal-departments" aria-labelledby="services-heading">
-          <div className="portal-service-heading"><span className="account-icon"><Building2 size={20} /></span>
-            <div><h2 id="services-heading">Report by department</h2><p>Choose a service to start a report.</p></div></div>
+        {config.demo && <section className="portal-departments" id="report-departments" aria-labelledby="services-heading">
+          <div className="portal-section-heading">
+            <div><h2 id="services-heading">Report by department</h2><p>Choose a service to start with its reporting form.</p></div>
+            {departments.length > 0 && <button className="secondary" type="button" disabled={!!pending}
+              onClick={() => demoSignIn("citizen", "department", { tab: "departments" })}>
+              Browse all {departments.length} departments <ArrowRight size={15} />
+            </button>}
+          </div>
           <div className="portal-department-links">
-            {pilot.map(item => <button key={item.id} className="secondary" disabled={!!pending}
-              onClick={() => demoSignIn("citizen", "department", { tab: "report", department: item.id })}>{item.name} <ArrowUpRight size={15} /></button>)}
+            {pilot.map(item => {
+              const { icon: Icon, description, tone } = featuredServices[item.pilot_order ?? -1] ??
+                { icon: Building2, description: "Open the reporting form for this department", tone: "roads" };
+              return <button type="button" key={item.id} className="portal-department-card" data-tone={tone} disabled={!!pending}
+                aria-labelledby={`featured-${item.id}`} aria-describedby={`service-${item.id}`}
+                onClick={() => demoSignIn("citizen", "department", { tab: "report", department: item.id })}>
+                <span className="portal-department-icon"><Icon size={24} strokeWidth={1.8} /></span>
+                <ArrowUpRight size={17} className="portal-department-arrow" />
+                <strong id={`featured-${item.id}`}>{item.name}</strong>
+                <span className="portal-department-description" id={`service-${item.id}`}>{description}</span>
+              </button>;
+            })}
           </div>
           {departmentError && <p role="alert" className="alert danger">{departmentError} <button type="button" className="text-button"
             onClick={retryDepartments}>Retry loading departments</button></p>}
@@ -155,13 +199,24 @@ export default function SignIn({ config, onLogin }: { config: Config; onLogin: (
           {error?.section === "department" && <p role="alert" className="alert danger">{error.message}</p>}
         </section>}
       </div>
-      <section className="portal-wrap portal-process" id="how-it-works">
-        <h2>What happens after you report</h2>
-        <div className="portal-steps">
-          {reportSteps.map(({ title, text, icon: Icon }) => <article className="portal-step" key={title}>
-            <span className="account-icon"><Icon size={20} strokeWidth={1.7} /></span>
-            <div><h3>{title}</h3><p>{text}</p></div>
-          </article>)}
+      <section className="portal-process" id="how-it-works" aria-labelledby="process-heading">
+        <div className="portal-wrap">
+          <div className="portal-section-heading"><h2 id="process-heading">How the grievance process works</h2></div>
+          <ol className="portal-steps">
+            {reportSteps.map(({ title, text, icon: Icon }) => <li className="portal-step" key={title}>
+              <span className="account-icon"><Icon size={22} strokeWidth={1.7} /></span>
+              <div><h3>{title}</h3><p>{text}</p></div>
+            </li>)}
+          </ol>
+        </div>
+      </section>
+      <section className="portal-wrap portal-faq" id="citizen-help" aria-labelledby="help-heading">
+        <div className="portal-section-heading"><h2 id="help-heading">Help with your grievance</h2></div>
+        <div className="portal-questions">
+          {citizenQuestions.map(({ question, answer }) => <details className="portal-disclosure" key={question}>
+            <summary>{question}<ChevronDown size={19} aria-hidden="true" /></summary>
+            <p>{answer}</p>
+          </details>)}
         </div>
       </section>
       <section className="portal-access" id="workspace-access">
@@ -170,21 +225,25 @@ export default function SignIn({ config, onLogin }: { config: Config; onLogin: (
             <span className="account-icon"><Building2 size={21} /></span>
             <h2>{config.demo ? "Staff workspaces" : "Sign in to CivicSetu"}</h2>
             <p className="muted">{config.demo
-              ? "Choose your staff role and area to review cases, coordinate field work, or handle escalations."
+              ? "For a regional report, choose the role, state, and department shown on the case. District oversight uses the incident district."
               : "Use your account to view your grievances or enter your assigned department workspace."}</p>
           </div>
           <div className="portal-access-options">
-            {entry?.reference && <p role="status" className="alert">Sign in to open {entry.reference}.</p>}
+            {entry?.reference && <p role="status" className="alert">Sign in with an account that can open {entry.reference}.</p>}
             {error?.section === "staff" && <p role="alert" className="alert danger">{error.message}</p>}
             {config.demo && <>
               <RegionalSignIn disabled={!!pending} busy={pending === "regional"} onOpen={path =>
-                void signIn("regional", `/auth/demo/${path}`, "staff", { tab: "grievances" })}
-                departments={departments} departmentError={departmentError} retryDepartments={retryDepartments} />
+                void signIn("regional", `/auth/demo/${path}`, "staff", staffDestination)}
+                departments={departments} departmentError={departmentError} retryDepartments={retryDepartments}
+                hint={staffHint} initiallyOpen={returningToStaff} />
+              {entry?.reference && <button className="text-button" disabled={!!pending}
+                onClick={() => demoSignIn("citizen", "staff", staffDestination)}>Open as demo citizen</button>}
               <details className="portal-disclosure">
                 <summary>Other demo accounts</summary>
+                <p className="small muted subpanel">Platform admin sees the full organization queue. The named department accounts below cover the legacy Nanded division.</p>
                 <div className="account-grid subpanel">
                   {accounts.map(({ id, title, text, icon: Icon }) =>
-                    <button key={id} className="account" onClick={() => demoSignIn(id, "staff", { tab: "grievances" })} disabled={!!pending}>
+                    <button key={id} className="account" onClick={() => demoSignIn(id, "staff", staffDestination)} disabled={!!pending}>
                       <span className="account-icon"><Icon size={18} /></span>
                       <span><strong>{pending === id ? "Opening…" : title}</strong><small>{text}</small></span>
                       <ArrowRight className="account-arrow" size={16} />
@@ -205,40 +264,48 @@ export default function SignIn({ config, onLogin }: { config: Config; onLogin: (
       </section>
     </main>
     <footer className="portal-wrap portal-footer">
-      <Brand />{config.demo && <span>Simulated departments and case data</span>}
+      <Brand />
+      {config.demo && <span>Simulated departments and case data</span>}
+      <a className="text-button" href="#portal-top">Back to top</a>
     </footer>
   </div>;
 }
 
 type RegionalSignInProps = { onOpen: (path: string) => void; departments: DepartmentLink[];
-  departmentError: string; retryDepartments: () => void; disabled: boolean; busy: boolean };
+  departmentError: string; retryDepartments: () => void; disabled: boolean; busy: boolean;
+  hint?: StaffWorkspaceHint; initiallyOpen?: boolean };
 
 function RegionalSignIn(props: RegionalSignInProps) {
-  const [open, setOpen] = useState(false);
-  return <details className="portal-disclosure state-signin" onToggle={event => setOpen(event.currentTarget.open)}>
+  const [open, setOpen] = useState(props.initiallyOpen ?? false);
+  return <details className="portal-disclosure state-signin" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Open a state department workspace</summary>
     {open && <RegionalAccountForm {...props} />}
   </details>;
 }
 
-function RegionalAccountForm({ onOpen, departments, departmentError, retryDepartments, disabled, busy }: RegionalSignInProps) {
+function RegionalAccountForm({ onOpen, departments, departmentError, retryDepartments, disabled, busy, hint }: RegionalSignInProps) {
   const states = useRegionOptions(null);
-  const [state, setState] = useState("");
-  const [district, setDistrict] = useState("");
-  const [department, setDepartment] = useState("");
-  const [role, setRole] = useState("officer");
+  const [state, setState] = useState(hint?.state ?? "");
+  const [district, setDistrict] = useState(hint?.district ?? "");
+  const [department, setDepartment] = useState(hint?.department ?? "");
+  const [role, setRole] = useState(hint?.role ?? "officer");
   const districtRole = role === "district_authority";
   const oversight = districtRole || role === "state_authority";
+  const canUseLegacy = !oversight && role !== "department_head";
   const departmentsForRole = departments.filter(item => role !== "department_head" || item.pilot_order != null);
   const districts = useRegionOptions(districtRole && state ? state : undefined);
   const ready = state && (districtRole ? district : oversight || departmentsForRole.some(item => item.id === department));
   return <form className="stack subpanel" onSubmit={event => {
     event.preventDefault();
     if (!ready || disabled) return;
-    const path = oversight ? ["oversight", districtRole ? district : state, role] : ["region", state, department, role];
+    const path = oversight ? ["oversight", districtRole ? district : state, role]
+      : state === "legacy" ? ["legacy", department, role] : ["region", state, department, role];
     onOpen(path.map(encodeURIComponent).join("/"));
   }}>
-    <label>Staff role<select value={role} onChange={event => setRole(event.target.value)}>
+    <label>Staff role<select value={role} onChange={event => {
+      setRole(event.target.value as StaffRole);
+      if (state === "legacy" && !["officer", "worker", "supervisor"].includes(event.target.value)) setState("");
+    }}>
       <option value="officer">Department officer</option><option value="worker">Field worker</option><option value="supervisor">Supervisor</option>
       <option value="department_head">Department head</option><option value="district_authority">Deputy Commissioner</option>
       <option value="state_authority">State authority</option>
@@ -246,6 +313,7 @@ function RegionalAccountForm({ onOpen, departments, departmentError, retryDepart
     <label>Staff state or union territory<select value={state} required disabled={states.loading} onChange={event => { setState(event.target.value); setDistrict(""); }}>
       <option value="">{states.loading ? "Loading…" : "Select state or union territory"}</option>
       {states.rows.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      {canUseLegacy && <option value="legacy">Legacy demo division</option>}
     </select></label>
     {!oversight && <label>Staff department<select value={department} required disabled={!departments.length} onChange={event => setDepartment(event.target.value)}>
       <option value="">{!departments.length && !departmentError ? "Loading departments…" : "Select a department"}</option>

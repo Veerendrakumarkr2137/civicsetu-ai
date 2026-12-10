@@ -13,6 +13,8 @@ export default function RegionalRouting({ departments, onUpdated }: { department
   const [active, setActive] = useState(true);
   const [newDivision, setNewDivision] = useState("");
   const [route, setRoute] = useState<Route>();
+  const [lookupError, setLookupError] = useState("");
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string }>();
   const region = area.at(-1)?.id;
@@ -28,12 +30,12 @@ export default function RegionalRouting({ departments, onUpdated }: { department
       setDivision(result.exact?.division ?? "");
       setActive(result.exact?.active ?? true);
     }).catch(problem => {
-      if (!controller.signal.aborted) setFeedback({ error: true, text: (problem as Error).message });
+      if (!controller.signal.aborted) setLookupError((problem as Error).message);
     });
     return () => controller.abort();
-  }, [params]);
+  }, [params, lookupAttempt]);
 
-  function resetRoute() { setRoute(undefined); setDivision(""); setFeedback(undefined); }
+  function resetRoute() { setRoute(undefined); setDivision(""); setFeedback(undefined); setLookupError(""); }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,25 +61,30 @@ export default function RegionalRouting({ departments, onUpdated }: { department
   return <section className="panel stack">
     <h2>Regional coverage</h2>
     <p className="small muted">Manage routing for a state, district, subdistrict, or hobli. More specific rules take priority.</p>
-    <label>Coverage department<select value={department} onChange={event => { setDepartment(event.target.value); resetRoute(); }}>
+    <label>Coverage department<select value={department} disabled={busy} onChange={event => { setDepartment(event.target.value); resetRoute(); }}>
       <option value="">Select a department</option>
       {departments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>
     {selected && <>
       <form className="stack" onSubmit={save}>
-        <GeographyPicker legend="Coverage area" context="filter" value={area} onChange={next => { setArea(next); resetRoute(); }} />
-        {region && <p className="small muted">{route ? route.effective ? `Current route: ${route.effective.division}` :
+        <fieldset disabled={busy} className="stack intake-fields">
+          <GeographyPicker legend="Coverage area" context="filter" value={area} onChange={next => { setArea(next); resetRoute(); }} />
+        </fieldset>
+        {region && !lookupError && <p className="small muted">{route ? route.effective ? `Current route: ${route.effective.division}` :
           "This area has no active route." : "Looking up current coverage…"}</p>}
-        <label>Receiving division<select value={division} onChange={event => setDivision(event.target.value)}>
+        {lookupError && <p className="alert danger" role="alert">{lookupError} <button type="button" className="link-button"
+          onClick={() => { setLookupError(""); setLookupAttempt(value => value + 1); }}>Retry coverage lookup</button></p>}
+        <label>Receiving division<select value={division} disabled={busy || !route} onChange={event => setDivision(event.target.value)}>
           <option value="">Select a division</option>
           {selected.divisions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
-        <label className="check"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} />Route new reports in this area</label>
+        <label className="check"><input type="checkbox" checked={active} disabled={busy || !route}
+          onChange={event => setActive(event.target.checked)} />Route new reports in this area</label>
         {!active && <p className="small muted">An inactive rule sends new reports to human review unless a more specific active rule applies.</p>}
         <button className="primary" disabled={busy || !region || !route || !division}>Save coverage</button>
       </form>
       <details><summary>Create a division</summary><div className="stack subpanel">
-        <label>New division name<input value={newDivision} maxLength={120} onChange={event => setNewDivision(event.target.value)} /></label>
+        <label>New division name<input value={newDivision} maxLength={120} disabled={busy} onChange={event => setNewDivision(event.target.value)} /></label>
         <button className="secondary" type="button" disabled={busy || newDivision.trim().length < 2}
           onClick={() => void addDivision()}>Create division</button>
       </div></details>

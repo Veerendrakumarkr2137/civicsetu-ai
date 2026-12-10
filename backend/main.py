@@ -4,6 +4,7 @@ from dataclasses import asdict
 import hmac
 import json
 import logging
+from math import ceil
 import re
 from threading import Lock
 from time import monotonic
@@ -23,7 +24,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from starlette.concurrency import run_in_threadpool
 
 from .accountability import assess, deliver, receive_simulation, webhook_signature
-from .auth import COOKIE, DEMO_ACCOUNTS, actor_for, authenticate, check_role, digest, issue, login
+from .auth import COOKIE, DEMO_ACCOUNTS, actor_for, authenticate, check_role, digest, issue, legacy_demo_staff_email, login
 from .case_reviews import act_on_review, assess_reviews, refer_to_department, request_review
 from .cases import (SYSTEM, acknowledge, active_order, apply_route, assigned_team_is_active, audit, change_case, detail,
                     dispatch_work, eligible_staff, get_case,
@@ -38,9 +39,10 @@ from .geography import demo_staff_email, region_path, route_for, serialize_regio
 from .intelligence import analyze_case, duplicate_features, incident_match, new_incident
 from .intake import IntakePayload, catalog_query, jurisdiction, prepare, provider
 from .models import (
-    CaseReview, Category, Department, Division, Draft, Evidence, Feedback, Grievance, History, Jurisdiction, LoginSession, Membership,
+    Audit, CaseReview, Category, Department, Division, Draft, Evidence, Feedback, Grievance, History, Jurisdiction, LoginSession, Membership,
     Notice, Organization, Profile, Region, RegionalRoute, Risk, Subdivision, WorkOrder,
 )
+from .observability import safe_trace_values
 
 LOGGER = logging.getLogger("civicsetu.api")
 
@@ -170,10 +172,11 @@ def create_app(settings: Settings | None = None):
             for key in expired:
                 del login_limits[key]
             if len(login_limits) >= 5000 and host not in login_limits:
-                raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.")
+                raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.", headers={"Retry-After": "60"})
             attempts = login_limits.setdefault(host, deque(maxlen=20))
             if len(attempts) >= 20 and stamp - attempts[0] <= 60:
-                raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.")
+                wait = max(1, ceil(60 - (stamp - attempts[0])))
+                raise HTTPException(429, f"Too many sign-in attempts. Try again in {wait} seconds.", headers={"Retry-After": str(wait)})
             attempts.append(stamp)
 
     def org_for(db, actor, requested=None):
@@ -293,6 +296,24 @@ def create_app(settings: Settings | None = None):
             raise HTTPException(404, "This simulated authority workspace is unavailable.")
         return begin_session(request, response, db, profile)
 
+    @web.post("/api/auth/demo/legacy/{department}/{role}")
+    def legacy_login(department: str, role: Literal["officer", "worker", "supervisor"], request: Request,
+                     response: Response, db=Depends(db_session)):
+        if not cfg.demo:
+            raise HTTPException(404, "Account not found.")
+        login_limit(request)
+        division = Membership.division == f"{department}-DIV"
+        if role == "supervisor":
+            division = or_(division, Membership.division.is_(None))
+        profile = db.scalar(select(Profile).join(Membership, Membership.profile == Profile.id).where(
+            Profile.email == legacy_demo_staff_email(department, role), Profile.active.is_(True),
+            Membership.org == DEMO_ORG, Membership.active.is_(True), Membership.role == role,
+            Membership.department == department, division,
+        ))
+        if not profile:
+            raise HTTPException(404, "This legacy demo workspace is unavailable.")
+        return begin_session(request, response, db, profile)
+
     @web.post("/api/auth/logout")
     def logout(request: Request, response: Response, db=Depends(db_session)):
         token = request.cookies.get(COOKIE)
@@ -313,20 +334,26 @@ def create_app(settings: Settings | None = None):
         departments = db.execute(select(Department.id, Department.name).where(
             Department.org == org.id, *([Department.id == actor.department] if actor.department else [])
         ).order_by(Department.name)).all()
-        pilot_ids = [row.id for row in departments if department_rank(row.id) is not None]
+        department_ids = [row.id for row in departments]
         issue_counts = defaultdict(list)
-        if pilot_ids:
+        if department_ids:
             volume = func.count(History.id)
             for department, issue, count in db.execute(select(Category.department, Category.label, volume).outerjoin(
                 History, History.category == Category.id
-            ).where(Category.department.in_(pilot_ids)).group_by(Category.department, Category.id, Category.label)
+            ).where(Category.department.in_(department_ids)).group_by(Category.department, Category.id, Category.label)
                 .order_by(Category.department, volume.desc(), Category.label)):
                 if len(issue_counts[department]) < 3:
                     issue_counts[department].append({"label": issue.split(" · ", 1)[-1], "count": count})
         division = db.get(Division, actor.division) if actor.division else None
         area = db.get(Region, actor.region) if actor.region else None
+        has_regions = bool(db.scalar(select(Region.id).limit(1)))
+        division_has_regions = not division or bool(db.scalar(select(RegionalRoute.region).where(
+            RegionalRoute.division == division.id
+        ).limit(1))) or bool(db.scalar(select(Grievance.id).where(
+            Grievance.division == division.id, Grievance.region.is_not(None)
+        ).limit(1)))
         return {"org": org.id, "name": org.name, "provenance": org.provenance, "locations": locations,
-                "regional": bool(db.scalar(select(Region.id).limit(1))),
+                "regional": has_regions, "can_filter_region": has_regions and division_has_regions,
                 "departments": [dict(row._mapping) | {"pilot_order": department_rank(row.id), "common_issues": issue_counts[row.id]}
                                 for row in departments],
                 "workspace_division": division.name if division else area.name if area else None,
@@ -548,7 +575,8 @@ def create_app(settings: Settings | None = None):
         return detail(db, case, actor)
 
     @web.get("/api/cases/{identifier}/routing-officers")
-    def routing_officers(identifier: str, category: str, transfer: bool = False, db=Depends(db_session), actor=Depends(current)):
+    def routing_officers(identifier: str, category: str, transfer: bool = False, readiness: bool = False,
+                         db=Depends(db_session), actor=Depends(current)):
         if transfer:
             check_role(actor, "admin")
         else:
@@ -559,11 +587,21 @@ def create_app(settings: Settings | None = None):
             raise HTTPException(422, "Choose a service in the permitted department.")
         mapping = jurisdiction(db, service, case.location, case.region)
         if not mapping or (actor.division and actor.division != mapping.division):
-            return []
+            return {"officers": [], "blocked": "This service has no authorized receiving division for the incident."} if readiness else []
+        if readiness and not transfer and case.sensitive and case.category and not service.sensitive:
+            return {"officers": [], "blocked": "Choose a sensitive category. This case requires protected handling."}
+        if readiness and transfer and (mapping.department, mapping.division) == (case.department, case.division):
+            return {"officers": [], "blocked": "Choose a different department or receiving division."}
         target = SimpleNamespace(org=case.org, department=mapping.department, division=mapping.division,
                                  sensitive=service.sensitive or bool(transfer and case.category and case.sensitive),
                                  hide_identity=service.hide_identity or bool(transfer and case.category and case.hide_identity))
-        return [{"id": row.profile, "name": row.name} for row in eligible_staff(db, target, "officer")]
+        officers = [{"id": row.profile, "name": row.name} for row in eligible_staff(db, target, "officer")]
+        if not readiness:
+            return officers
+        auto_team = bool(case.region and department_rank(mapping.department) is not None
+                         and not target.sensitive and not target.hide_identity)
+        blocked = None if officers or auto_team else "Ask an admin to add an eligible officer for this division."
+        return {"officers": officers, "blocked": blocked}
 
     @web.post("/api/cases/{identifier}/transfer")
     def transfer(identifier: str, body: RouteReview, request: Request, db=Depends(db_session), actor=Depends(current)):
@@ -831,6 +869,21 @@ def create_app(settings: Settings | None = None):
         db.commit()
         return {"text": transcript[:3000], "language": language}
 
+    @web.get("/api/admin/workflow-traces")
+    def workflow_traces(db=Depends(db_session), actor=Depends(current)):
+        check_role(actor, "admin")
+        rows = db.execute(select(Audit, Grievance.reference).join(Grievance, Grievance.id == Audit.grievance)
+                          .where(scope(actor), Audit.actor == SYSTEM.id).order_by(Audit.id.desc()).limit(100))
+        groups = {}
+        for event, reference in rows:
+            group = groups.setdefault((event.correlation, reference), {
+                "correlation": event.correlation, "reference": reference, "created": iso(event.created), "steps": [],
+            })
+            group["steps"].append({"action": event.action, "status": event.state, "details": safe_trace_values(event)})
+        for group in groups.values():
+            group["steps"].reverse()
+        return list(groups.values())
+
     @web.get("/api/admin/directory")
     def directory(db=Depends(db_session), actor=Depends(current)):
         check_role(actor, "admin")
@@ -900,9 +953,9 @@ def create_app(settings: Settings | None = None):
         membership = db.scalar(select(Membership).where(Membership.profile == profile.id, Membership.org == actor.org))
         if membership and membership.role == "admin":
             raise HTTPException(403, "Administrator membership requires an organization-level provisioning operation.")
-        if not membership:
+        new_membership = membership is None
+        if new_membership:
             membership = Membership(profile=profile.id, org=actor.org)
-            db.add(membership)
         if body.supervisor_email:
             if body.role != "worker":
                 raise HTTPException(422, "Only a worker can be assigned to a field supervisor.")
@@ -921,6 +974,8 @@ def create_app(settings: Settings | None = None):
         membership.division = division.id if division else None
         membership.region = region.id if region else None
         membership.role, membership.active, membership.sensitive = body.role, body.active, body.sensitive
+        if new_membership:
+            db.add(membership)
         audit(db, None, actor, "STAFF_MEMBERSHIP_UPDATED", request.state.correlation,
               member=profile.id, role=body.role, department=membership.department, region=membership.region,
               supervisor=membership.supervisor, active=body.active)

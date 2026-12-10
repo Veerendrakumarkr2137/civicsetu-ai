@@ -58,3 +58,57 @@ Citizens can start a report from one of the four demo departments or look up a g
 Nineteen API tests and one disposable PostgreSQL test passed. Checks covered department transfers and notification access. Alembic reported no model changes on SQLite and PostgreSQL, and the frontend type check and Compose validation passed. The running demo passed Edge smoke checks at 320, 390, 760 and 1440 pixels. A separate local check used the demo credentials to exercise the email sign-in path for a tracked grievance.
 
 All four production-build browser tests passed. They covered department shortcuts, invalid and out-of-scope references, browser history, notification read state, authority access, the confirmation checkbox, automatic field assignment, simulated GPS before-and-after evidence, citizen closure, and a corrective ruling by the department head.
+
+## Workspace recovery and tablet layout
+
+The live-update check now retries workspace data after an outage even when the server revision stays the same. A successful load clears the matching directory, draft, or catalog error. Notifications have separate loading and empty states. The homepage photo fits its grid column at tablet widths. Camera capture checks the current GPS timestamp before generating a preview, using the same freshness window as the API.
+
+Nineteen local API tests passed. Alembic reported no pending SQLite model changes, and Compose validation passed. The running Edge preview showed four department shortcuts and recovered from a simulated API outage with an unchanged revision. The homepage fit at widths of 320, 390, 760, 761, 768, 800 and 1440 pixels without horizontal overflow.
+
+## GPS photo stamp
+
+New in-app camera photographs include a GPS panel beneath the original frame. It shows the reported area, an offline coordinate grid, the capture time in IST, and device accuracy. The local preview displays precise coordinates. Saved case photos use an approximate grid while the exact coordinates continue through the existing private evidence metadata.
+
+The production build, all five Edge browser tests, and 19 local API tests passed. The browser journey confirmed that the stamp appears on a simulated capture and stays in the saved JPEG after reload. The local demo and its API returned HTTP 200.
+
+## HackFusion judging rehearsal
+
+Demo intake now offers editable starter drafts for a routine pothole, an exposed live wire, and a related pothole. The same intake and confirmation API handles sample and newly written cases. The routing audit records specific review conditions. Administrators can inspect scoped, structured system traces and use their correlation IDs to find the corresponding Langfuse records when export is configured.
+
+The clean organizer import loaded 20 departments, 30 categories, and 800 historical reports. Separate organizer-data checks exercised field assignment, duplicate grouping with independent references, protected-case scope, and the review gate. Nineteen API tests, one disposable PostgreSQL test, and all six production-build browser tests passed. Type checking, SQLite and PostgreSQL model checks, and Compose validation passed. The organizer-data preview ran on port 3002, and Edge played the 137-second captioned walkthrough captured from the browser tests.
+
+The local rehearsal uses synthetic cases and simulated camera and GPS input. A public observability dashboard and live speech or dense-embedding providers require configured service credentials. The private GitHub repository requires judges to have access to the submitted revision.
+
+## Full application walkthrough
+
+The homepage describes filing, tracking, verification and higher review. Case pages identify the next participant and step and display escalation delivery results. If a regional field team becomes ineligible, the accountability worker dispatches an eligible replacement when available and preserves the original grievance reference, service target and evidence. Only actual citizen rejections count toward repeated-dispute alerts. Administrator creation of a new worker membership now completes supervisor validation before inserting the membership.
+
+Twenty API tests and eight production-build browser tests passed. The browser runs covered routine GPS completion and appeal, protected-case closure after the officer’s decision, and referral through the department head, Deputy Commissioner, state and organization authority to corrective work. The API replacement test verified the waiting state, two successive reassignments, retained evidence and a new GPS before-photo requirement. SQLite migration validation and Compose configuration checks passed.
+
+## Case tracking and staff routing access
+
+The homepage links to the full department catalog alongside the four featured services. Each case shows a tracking receipt with its first queue, receiving department and reference. Admins and scoped officers can find files awaiting approval in Routing review, open them directly by reference, or carry the reference through a demo workspace switch. The staff picker also supports the older demo divisions. Admins can assign eligible field workers for cases that use manual assignment.
+
+Twenty API tests, all nine production-build browser tests, the frontend type check, SQLite model validation and Compose configuration checks passed. A separate live check opened an existing Karnataka Water Supply case in the admin and regional officer workspaces and an older Public Health case in its legacy officer workspace. The original local demo’s routing queue retained all four existing files.
+
+## Routing decisions and field handoffs
+
+Routing review explains missing notes, unavailable coverage and missing receiving staff. Selecting the same category preserves its receiving-officer check. In the simulation, switching from a grievance keeps its reference and prefills the suggested staff role, state and department. Legacy queues explain their assignment scope and only show the region filter when the division uses regional routing.
+
+Twenty SQLite API tests, the disposable PostgreSQL access and migration test, and all ten production-build Edge tests passed. The browser checks included all six admin views at mobile width, coverage lookup recovery, protected routing and closure, and escalation through district and state oversight. On fresh organizer data, one grievance in each of Roads, Water Supply, Sanitation and Public Health reached the assigned supervisor and worker and closed after simulated GPS evidence, supervisor inspection and citizen acceptance. The original local demo retained its four grievance references.
+
+## Fresh synthetic rehearsal database
+
+A clean organizer database was migrated and populated through authenticated grievance actions. Seven simulated cases demonstrate routing review, field assignment, supervisor inspection, citizen verification, routine and protected closure, and corrective work after escalation from the department head to organization authority. The prior local databases were archived, and both previews now use the new database.
+
+All ten production-build Edge tests and twenty SQLite API tests passed. The active database and both archives passed SQLite integrity checks. A live Edge check verified the seven case references, tracking and GPS evidence after reload, and the Sanitation supervisor’s next action. The accountability worker assessed the open synthetic cases and recorded simulated notification delivery.
+
+## Public homepage and workspace redesign
+
+The public homepage has direct reporting and tracking actions, four featured department cards, a guide to the grievance workflow, expandable help, and staff access. The navy and saffron theme extends to the citizen, department, and authority workspaces. Motion follows the browser’s reduced-motion preference. The homepage uses an illustrative field inspection image.
+
+The live Edge preview passed layout checks at 320, 390, 760, 761, 768, 1024, and 1440 pixels. The checks covered keyboard access to the help section, reduced motion, all six admin views, and tracking a closed case with its GPS evidence. The production build, frontend type check, SQLite migration check, twenty SQLite API tests, and all ten production-build Edge tests passed.
+
+## Vercel release preparation
+
+The Vercel frontend and FastAPI projects have been created and linked. The frontend verifies the HTTPS API origin during Vercel preview and production builds. The local checks covered the Vercel build, the resulting API rewrite, twenty SQLite API tests, SQLite migration validation, and a dedicated PostgreSQL migration and access test. The live deployment requires a hosted CivicSetu API or approval to provision its dedicated PostgreSQL database and private evidence storage.

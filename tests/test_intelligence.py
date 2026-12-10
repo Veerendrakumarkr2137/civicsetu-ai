@@ -144,6 +144,15 @@ def test_signed_webhook_retry_and_safe_trace_payload(instance, monkeypatch):
     assert rows[0].correlation in exported
     assert "Market Junction" not in exported and record["reference"] not in exported
 
+    trace_path = "/api/admin/workflow-traces"
+    assert receiver.get(trace_path).status_code == 401
+    assert citizen.get(trace_path).status_code == 403
+    traces = client(app, "admin").get(trace_path).json()
+    trace = next(item for item in traces if item["reference"] == record["reference"])
+    assert trace["steps"][0]["action"] == "UNDER_ANALYSIS"
+    assert any(step["action"] == "HISTORICAL_RETRIEVAL" for step in trace["steps"])
+    assert "Market Junction" not in json.dumps(traces)
+
     def local_receiver(receiver_settings, identifier):
         body = json.dumps({"notice": identifier, "channel": "simulation"}).encode()
         header = {"X-CivicSetu-Signature": webhook_signature(body, receiver_settings.webhook_secret)}
