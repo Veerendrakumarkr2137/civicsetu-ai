@@ -10,7 +10,7 @@ Install Python 3.14 and Node.js 22. From the repository root in PowerShell:
 
 ```powershell
 python -m venv .venv
-./.venv/Scripts/python.exe -m pip install -r requirements.lock
+./.venv/Scripts/python.exe -m pip install -r requirements.txt
 npm.cmd --prefix frontend ci
 
 # Optional. Fetch the HackFusion organizer's synthetic pack before the first run.
