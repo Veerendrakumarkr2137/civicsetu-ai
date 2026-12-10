@@ -4,6 +4,8 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!/.env.vercel.api.example
+!/.env.vercel.web.example
 .data/
 node_modules/
 .next/

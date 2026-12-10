@@ -88,6 +88,8 @@ Use the environment keys listed in [the environment example](.env.example). Expo
 
 ### Manual Vercel deployment from GitHub
 
+Use the [API environment template](.env.vercel.api.example) for `civicsetu-ai-api` and the [web environment template](.env.vercel.web.example) for `civicsetu-ai`. Replace the placeholders in the Vercel dashboard and save the database URL and storage key as secrets. For a local copy, use `.env.vercel.api.local` and `.env.vercel.web.local`, which Git ignores.
+
 1. Prepare a dedicated hosted database and configure sign-in and private evidence storage as described above. Apply the migrations and import the department catalog and geography from a local terminal pointed at that hosted database.
 2. For a new API deployment, connect this GitHub repository to `civicsetu-ai-api`. Use `main`, the repository root, and the **FastAPI** framework preset. Set the backend environment variables in this project. The repository's `app.py` is the entrypoint. Deploy and open `/api/health` on the API's production URL. Use an existing hosted CivicSetu API if one is already available.
 3. Connect the same repository to `civicsetu-ai`. Use `main`, the `frontend` root directory, and the **Next.js** framework preset. Set `CIVIC_API_ORIGIN` to the HTTPS origin of the deployed API. Use the URL without `/api` at the end. Deploy the frontend.
