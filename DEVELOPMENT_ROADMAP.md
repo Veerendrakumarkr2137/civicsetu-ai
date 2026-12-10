@@ -112,3 +112,9 @@ The live Edge preview passed layout checks at 320, 390, 760, 761, 768, 1024, and
 ## Vercel release preparation
 
 The Vercel frontend and FastAPI projects have been created and linked. The frontend verifies the HTTPS API origin during Vercel preview and production builds. The local checks covered the Vercel build, the resulting API rewrite, twenty SQLite API tests, SQLite migration validation, and a dedicated PostgreSQL migration and access test. The live deployment requires a hosted CivicSetu API or approval to provision its dedicated PostgreSQL database and private evidence storage.
+
+## Public demo sign-in
+
+The hosted homepage links to a browser walkthrough with citizen, officer, supervisor and field worker demo roles. The walkthrough uses a fictional pothole case and simulated before and after evidence. Progress is stored in the browser tab and the walkthrough makes no requests to the grievance API.
+
+The production-build browser test exercised role selection, reload recovery, every handoff, citizen closure and reset. TypeScript, twenty SQLite API tests and SQLite migration validation passed.

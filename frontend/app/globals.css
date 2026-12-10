@@ -86,6 +86,12 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--blue); f
 .portal-actions .secondary { border-color: #91a5c1; color: white; background: transparent; }
 .portal-actions .secondary:hover { background: #ffffff14; }
 .portal-actions :focus-visible, .sidebar :focus-visible { outline-color: var(--accent); }
+.demo-workspace { display: grid; gap: 20px; padding-block: clamp(24px, 5vw, 60px); }
+.demo-workspace .account[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-soft); }
+.demo-case-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 16px; }
+.demo-status { color: var(--navy); background: var(--blue-soft); border-color: var(--line); }
+.demo-action { justify-self: start; }
+.demo-timeline { display: grid; gap: 12px; padding-inline-start: 24px; }
 .portal-photo { position: relative; isolation: isolate; width: 100%; aspect-ratio: 1.45; overflow: hidden; background: #324969; border: 1px solid #ffffff33; border-radius: 22px; box-shadow: 0 20px 58px #07132373; }
 .portal-photo img { object-fit: cover; object-position: center 46%; z-index: -1; }
 .portal-photo::after { content: ""; position: absolute; z-index: -1; inset: 35% 0 0; background: linear-gradient(transparent, #101d3299); }

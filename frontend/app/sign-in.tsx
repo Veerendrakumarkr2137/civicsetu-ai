@@ -3,6 +3,7 @@
 import { ArrowRight, ArrowUpRight, BellRing, Building2, ChevronDown, ClipboardCheck, ClipboardList, Droplets, HardHat,
   HeartPulse, Landmark, MapPin, Route, Search, ShieldCheck, Trash2, UsersRound } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Actor, type Config, type DepartmentLink, type Role } from "./api-client";
 import { useRegionOptions } from "./geography-picker";
@@ -144,6 +145,7 @@ export default function SignIn({ config, requestedCase, staffHint, returningToSt
                 onClick={() => demoSignIn("citizen", "report", { tab: "report" })}>Report an issue <ArrowRight size={18} /></button> :
                 <a className="primary" href="#workspace-access" onClick={() => setEntry({ tab: "report" })}>Report an issue <ArrowRight size={18} /></a>}
               <a className="secondary" href="#track-grievance"><Search size={17} /> Track a grievance</a>
+              {!config.demo && <Link className="secondary" href="/demo"><UsersRound size={17} /> Try demo</Link>}
             </div>
             {pending === "citizen" && <p className="small muted" role="status">Opening the citizen portal…</p>}
             {error?.section === "report" && <p role="alert" className="alert danger">{error.message}</p>}
